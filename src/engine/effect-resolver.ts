@@ -5,6 +5,8 @@ export class EffectResolver {
 
   // Основной метод для разрешения эффектов карты
   async resolve(sourcePlayer: Player, card: Card, chosenTargetId?: string): Promise<void> {
+    console.log(sourcePlayer)
+    console.log(card)
     // проходит по всем эффектам карты и обрабатывает их
     // может вызывать handleDefense, applyEffect, а также рекурсивно для then
     // вход: игрок-источник, карта, опционально выбранный ID цели

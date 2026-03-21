@@ -37,12 +37,13 @@ export class Engine {
       type: "gamestate",
       gamestate: this.getGameState(),
     };
+    console.log(message)
     this.roomManager.broadcastToRoom(this.room.roomId, message);
   }
   private handleMessage = (msg: string) => {
     let payload:ClientMessage = JSON.parse(msg);
-    this.commandHandler.handle(payload.playerId,payload.action)
     this.sendGameState();
+    this.commandHandler.handle(payload.playerId,payload.action)
   };
 
   getPlayer(playerId:string):Player{

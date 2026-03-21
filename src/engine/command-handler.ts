@@ -46,7 +46,7 @@ export class CommandHandler {
           });
       }
     } else {
-      //вернуть ошибку
+      console.log('ошибка')
     }
     // проверяет фазу через engine.phaseMachine.canAct
     // вызывает соответствующий private метод

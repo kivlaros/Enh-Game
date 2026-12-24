@@ -202,67 +202,18 @@ export interface Room {
   }[];
   maxPlayers: number; // максимум игроков (обычно 2-4)
   status: RoomStatus;
-  gameState?: GameState; // если игра начата
 }
 
 // ==================== Действия (клиент -> сервер) ====================
 
-// Все возможные действия от клиента
+// Только проверенные игровые действия, без команд лобби.
 export type ClientAction =
-  | {
-      type: "CREATE_ROOM";
-      payload: { playerName: string; maxPlayers?: number };
-    }
-  | { type: "JOIN_ROOM"; payload: { roomId: string; playerName: string } }
-  | { type: "LEAVE_ROOM" }
-  | { type: "READY"; payload: { ready: boolean } } // готовность в комнате
-  | { type: "START_GAME" } // хост запускает игру
   | {
       type: "PLAY_CARD";
       payload: { cardInstanceId: string; targetPlayerId?: string };
     }
   | {
       type: "BUY_CARD";
-      payload: { zone: "market" | "legend" | "wildMagic"; cardIndex?: number };
+      payload: { zone: "market" | "wildMagic"; cardIndex?: number };
     }
-  | {
-      type: "DEFEND";
-      payload: { defenseRequestId: string; cardInstanceId: string };
-    }
-  | { type: "DECLINE_DEFEND"; payload: { defenseRequestId: string } }
-  | { type: "END_TURN" }
-  | {
-      type: "USE_PROPERTY";
-      payload: { propertyId: string; effectIndex?: number };
-    }; // жетон свойства
-
-// ==================== Ответы (сервер -> клиент) ====================
-
-// Общий формат ответа от сервера
-export type ServerMessage =
-  | { type: "ROOM_UPDATE"; payload: Room } // обновление данных комнаты
-  | { type: "GAME_STATE_UPDATE"; payload: GameState } // полное состояние игры (или diff)
-  | { type: "INPUT_REQUEST"; payload: InputRequest } // запрос ввода от игрока
-  | { type: "ERROR"; payload: { message: string; code?: number } };
-
-// Запрос ввода (например, защита)
-export interface InputRequest {
-  requestId: string;
-  requestType: "DEFENSE" | "CHOOSE_TARGET";
-  context: any; // данные, специфичные для запроса
-  timeoutMs: number; // сколько миллисекунд ждать ответ
-}
-
-export type ClientMessage = {
-  playerId:string,
-  action: ClientAction
-}
-
-export const ReqTypes = {
-  PLAY_CARD: 'PLAY_CARD',
-  BUY_CARD: 'BUY_CARD',
-  DEFEND: 'DEFEND',
-  END_TURN: 'END_TURN',
-  DECLINE_DEFEND: 'DECLINE_DEFEND',
-  USE_PROPERTY: 'USE_PROPERTY'
-}
+  | { type: "END_TURN" };

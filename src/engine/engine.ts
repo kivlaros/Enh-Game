@@ -1,70 +1,80 @@
-import { Room } from "../types/types";
-import { GameState, Card, DeadToken, ClientAction, ClientMessage, ServerMessage } from "../types/types";
-import { RoomManager } from "../room-manager/room-manger";
-import { eventBus } from "./utilities/event-bus";
+import type { GameState, Card, DeadToken, ClientAction } from "../types/types";
 import { Player } from "./player";
 import {
   createMultipleInstances,
   shuffleArray,
   generateMainDeckCardList,
 } from "./utilities/card-utils";
-import { CommandHandler } from "./command-handler";
-import { PhaseMachine } from "./phase-machine";
-import { EffectResolver } from "./effect-resolver";
+import { resolvePlay } from "./effect-resolver";
+
+type EngineState = Omit<GameState, 'players'> & { players: Player[] };
 
 export class Engine {
-  room: Room;
-  roomManager: RoomManager;
-  state: GameState;
-  roomId: string;
-  commandHandler: CommandHandler;
-  phaseMachine: PhaseMachine;
-  effectResolver: EffectResolver;
-  players:Player[] = [];
-  constructor(room: Room, roomManager: RoomManager) {
-    this.room = room;
-    this.roomManager = roomManager;
-    this.roomId = room.roomId;
-    this.players = room.players.map((p) => new Player(p.playerId, p.name));
-    this.state = this.initializeGameState(this.players, this.roomId);
-    eventBus.on("comand", this.handleMessage);
-    this.commandHandler = new CommandHandler(this);
-    this.phaseMachine = new PhaseMachine(this);
-    this.effectResolver = new EffectResolver(this);
+  readonly state: EngineState;
+
+  constructor(gameId: string, seats: { playerId: string; name: string }[]) {
+    const players = seats.map(p => new Player(p.playerId, p.name));
+    this.state = this.initializeGameState(players, gameId);
   }
-  sendGameState() {
-    let message = {
-      type: "gamestate",
-      gamestate: this.getGameState(),
+
+  handle(playerId: string, action: ClientAction): void {
+    const state = this.state;
+    const player = state.players[state.currentTurnIndex];
+    if (state.phase !== 'playerTurn' || player.id !== playerId) {
+      throw new Error('Сейчас не ваш ход');
+    }
+    switch (action.type) {
+      case 'PLAY_CARD': {
+        const { cardInstanceId, targetPlayerId } = action.payload;
+        const card = player.hand.find(c => c.instanceId === cardInstanceId);
+        if (!card) throw new Error('Карты нет в руке');
+        resolvePlay(player, card, state.players, targetPlayerId);
+        break;
+      }
+      case 'BUY_CARD': {
+        const { zone, cardIndex = 0 } = action.payload;
+        const pile = zone === 'market' ? state.market : state.wildMagicDeck;
+        const card = pile[cardIndex];
+        if (!card) throw new Error('Нет карты с таким индексом');
+        if (player.powerThisTurn < card.cost) throw new Error('Не хватает мощи');
+        player.powerThisTurn -= card.cost;
+        card.ownerId = player.id;
+        pile.splice(cardIndex, 1);
+        player.addToDiscard(card);
+        if (zone === 'market' && state.mainDeck.length) {
+          pile.splice(cardIndex, 0, state.mainDeck.shift()!);
+        }
+        break;
+      }
+      case 'END_TURN':
+        player.discardHand();
+        player.discardPile.push(...player.playArea.splice(0));
+        player.resetPower();
+        player.drawCards(5);
+        state.currentTurnIndex = (state.currentTurnIndex + 1) % state.players.length;
+        break;
+    }
+  }
+
+  viewFor(viewerId?: string) {
+    const { players, mainDeck, legendStack, ...visible } = this.state;
+    return {
+      ...visible,
+      mainDeckCount: mainDeck.length,
+      legendStackCount: legendStack.length,
+      players: players.map(({ hand, drawDeck, ...publicPlayer }) => ({
+        ...publicPlayer,
+        hand: viewerId === publicPlayer.id ? hand : [],
+        handCount: hand.length,
+        drawDeckCount: drawDeck.length,
+      })),
     };
-    console.log(message)
-    this.roomManager.broadcastToRoom(this.room.roomId, message);
-  }
-  private handleMessage = (msg: string) => {
-    let payload:ClientMessage = JSON.parse(msg);
-    this.sendGameState();
-    this.commandHandler.handle(payload.playerId,payload.action)
-  };
-
-  getPlayer(playerId:string):Player{
-      return this.players.filter((player)=>playerId)[0]
-  }
-
-  sendToPlayer(playerId:string,payload:ServerMessage){
-    
-  }
-
-  /**
-   * Возвращает текущее состояние игры
-   */
-  getGameState(): GameState {
-    return this.state;
   }
 
   /**
    * Инициализация начального состояния игры
    */
-  private initializeGameState(players: Player[], gameId: string): GameState {
+  private initializeGameState(players: Player[], gameId: string): EngineState {
     // Основная колода: по 2 экземпляра каждой не-стартовой карты
     const nonStarterIds = generateMainDeckCardList();
     let mainDeckCards: Card[] = [];
@@ -117,5 +127,3 @@ export class Engine {
     };
   }
 }
-
-//eventBus.on('comand', this.handleMessage);

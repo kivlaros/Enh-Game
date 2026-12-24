@@ -1,4 +1,3 @@
-// player/Player.ts
 import { Card, Player as PlayerInterface, DeadToken, WizardProperty } from '../types/types';
 import { createMultipleInstances, shuffleArray } from './utilities/card-utils';
 
@@ -88,11 +87,12 @@ export class Player implements PlayerInterface {
     return true;
   }
 
-  discardFromHandtoPlayArea(cardInstanceId: string):Card{
+  playCard(cardInstanceId: string): Card {
     const index = this.hand.findIndex(c => c.instanceId === cardInstanceId);
+    if (index === -1) throw new Error('Карты нет в руке');
     const [card] = this.hand.splice(index, 1);
     this.playArea.push(card);
-    return card
+    return card;
   }
 
   /**
@@ -181,10 +181,6 @@ export class Player implements PlayerInterface {
     this.addToDiscard(this.familiar);
     this.familiar = undefined;
     return true;
-  }
-
-  isCardInHand(cardInstanceId: string):boolean{
-    return this.hand.find((el)=>el.instanceId==cardInstanceId)?true:false
   }
 
   // ---------- Жетоны ----------

@@ -1,43 +1,43 @@
-import { Card, CardEffect, Player } from '../types/types';
+import type { Card } from '../types/types';
+import type { Player } from './player';
 
-export class EffectResolver {
-  constructor(private engine: any) {} // ссылка на Engine
+// Сначала проверяем ВСЕ эффекты: ошибка цели не должна списать карту или дать мощь.
+export function resolvePlay(source: Player, card: Card, players: Player[], targetId?: string) {
+  const effects = card.onPlayEffects ?? card.effects ?? [];
+  const enemy = players.find(p => p.id === targetId && p !== source);
+  if (targetId !== undefined && !enemy) throw new Error('Неверная цель');
+  const index = players.indexOf(source);
+  const steps = effects.map(effect => {
+    const { keyword, value, target = 'self' } = effect;
+    if (effect.condition || effect.then || (effect.optional && card.id !== 'wild_magic') || value === undefined ||
+        !['power', 'damage', 'draw', 'heal'].includes(keyword)) {
+      throw new Error(`Эффект пока не поддерживается: ${keyword}`);
+    }
+    let targets: Player[];
+    switch (target) {
+      case 'self': targets = [source]; break;
+      case 'chosenEnemy':
+        if (!enemy) throw new Error('Выберите противника');
+        targets = [enemy];
+        break;
+      case 'allEnemies': targets = players.filter(p => p !== source); break;
+      case 'leftEnemy': targets = [players[(index + 1) % players.length]]; break;
+      case 'rightEnemy': targets = [players[(index + players.length - 1) % players.length]]; break;
+      default: throw new Error(`Не поддерживается цель: ${target}`);
+    }
+    return { keyword, value, targets };
+  });
 
-  // Основной метод для разрешения эффектов карты
-  async resolve(sourcePlayer: Player, card: Card, chosenTargetId?: string): Promise<void> {
-    console.log(sourcePlayer)
-    console.log(card)
-    // проходит по всем эффектам карты и обрабатывает их
-    // может вызывать handleDefense, applyEffect, а также рекурсивно для then
-    // вход: игрок-источник, карта, опционально выбранный ID цели
-    // выход: Promise, который завершится после всех эффектов и ожиданий
-  }
-
-  // Определение целей для эффекта
-  private getTargets(sourcePlayer: Player, effect: CardEffect, chosenTargetId?: string): Player[]|void {
-    // на основе effect.target и текущего состояния игры возвращает массив игроков-целей
-    // вход: источник, эффект, выбранный ID цели (если есть)
-    // выход: массив Player
-  }
-
-  // Обработка защиты для атакующих эффектов
-  private async handleDefense(attacker: Player, effect: CardEffect, targets: Player[]): Promise<void> {
-    // создаёт запрос защиты, переключает фазу, ждёт ответы, сохраняет результаты
-    // вход: атакующий, эффект, цели
-    // выход: Promise, который разрешится после сбора ответов
-  }
-
-  // Применение одного эффекта к цели (без учёта защиты, только изменение состояния)
-  private applyEffect(sourcePlayer: Player, target: Player, effect: CardEffect): void {
-    // в зависимости от keyword модифицирует состояние target или sourcePlayer
-    // например, damage: target.takeDamage(effect.value!)
-    // power: sourcePlayer.powerThisTurn += effect.value!
-    // и т.д.
-  }
-
-  // Метод, вызываемый из CommandHandler при получении ответа защиты
-  public receiveDefenseResponse(requestId: string, playerId: string, cardInstanceId?: string): void {
-    // сохраняет ответ в pendingDefense (возможно, через колбэк или Promise)
-    // если все ответы получены или истёк таймер, разрешает ожидание в handleDefense
+  source.playCard(card.instanceId);
+  source.addPower(card.power ?? 0);
+  for (const { keyword, value, targets } of steps) {
+    for (const player of targets) {
+      switch (keyword) {
+        case 'power': player.addPower(value); break;
+        case 'damage': player.takeDamage(value); break;
+        case 'heal': player.heal(value); break;
+        case 'draw': player.drawCards(value); break;
+      }
+    }
   }
 }

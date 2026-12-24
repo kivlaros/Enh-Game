@@ -1,9 +1,0 @@
-{
-  "playerId": "70635c93-1fbb-45ad-a6b4-d100d24d7810",
-  "action": {
-    "type": "PLAY_CARD",
-    "payload": {
-      "cardInstanceId": "70635c93-1fbb-45ad-a6b4-d100d24d7810"
-    }
-  }
-}

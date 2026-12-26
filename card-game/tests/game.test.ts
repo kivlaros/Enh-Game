@@ -1,0 +1,221 @@
+import { expect, test } from 'bun:test';
+import { Engine } from '../src/engine/engine';
+import { createCardInstance } from '../src/engine/utilities/card-utils';
+import { testDataRoom } from '../src/room-manager/test-data';
+import { parseCommand } from '../src/protocol';
+
+function game() {
+  return new Engine('test', testDataRoom.players);
+}
+
+test('неверная цель не тратит карту; второй игрок получает урон и ход', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+  const payload = { cardInstanceId: wand.instanceId };
+  expect(() => engine.handle(a.id, { type: 'PLAY_CARD', payload })).toThrow();
+  expect(a.hand).toContain(wand);
+  expect(a.powerThisTurn).toBe(0);
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { ...payload, targetPlayerId: b.id } });
+  expect(b.health).toBe(19);
+  expect(a.powerThisTurn).toBe(1);
+  engine.handle(a.id, { type: 'END_TURN' });
+  expect(a.hand).toHaveLength(5);
+  expect(a.powerThisTurn).toBe(0);
+  expect(a.discardPile).toContain(wand);
+  engine.handle(b.id, { type: 'END_TURN' });
+  expect(engine.state.currentTurnIndex).toBe(0);
+});
+
+test('покупка списывает мощь, но не пополняет рынок до конца хода', () => {
+  const engine = game();
+  const { players: [a], market } = engine.state;
+  const card = market[0];
+  a.addPower(card.cost);
+  engine.handle(a.id, { type: 'BUY_CARD', payload: { zone: 'market', cardIndex: 0 } });
+  expect(a.powerThisTurn).toBe(0);
+  expect(a.discardPile[0]).toBe(card);
+  expect(market).toHaveLength(4);
+  expect(market).not.toContain(card);
+});
+
+test('рынок пополняется до 5 в начале следующего хода', () => {
+  const engine = game();
+  const { players: [a], market } = engine.state;
+  const card = market[0];
+  a.addPower(card.cost);
+  engine.handle(a.id, { type: 'BUY_CARD', payload: { zone: 'market', cardIndex: 0 } });
+  expect(market).toHaveLength(4);
+
+  engine.handle(a.id, { type: 'END_TURN' });
+
+  expect(market).toHaveLength(5);
+  expect(engine.state.log.some(line => line.includes('барахолка пополнена'))).toBe(true);
+});
+
+test('за ход можно купить несколько карт, рынок уменьшается', () => {
+  const engine = game();
+  const { players: [a], market } = engine.state;
+  const first = market[0];
+  const second = market[1];
+  a.addPower(first.cost + second.cost);
+
+  engine.handle(a.id, { type: 'BUY_CARD', payload: { zone: 'market', cardIndex: 0 } });
+  engine.handle(a.id, { type: 'BUY_CARD', payload: { zone: 'market', cardIndex: 0 } });
+
+  expect(market).toHaveLength(3);
+  expect(a.discardPile).toContain(first);
+  expect(a.discardPile).toContain(second);
+});
+
+test('невалидные сообщения отклоняются', () => {
+  for (const message of [null, 'json', {}, { type: 'PLAY_CARD' }, { type: 'obs' },
+    { type: 'BUY_CARD', payload: { zone: 'market', cardIndex: -1 } }]) {
+    expect(() => parseCommand(message)).toThrow();
+  }
+});
+
+test('неподдержанный эффект и нехватка мощи не меняют состояние', () => {
+  const engine = game();
+  const [a] = engine.state.players;
+  const dragon = createCardInstance('acid_dragon', a.id);
+  a.addToHand(dragon);
+  const before = JSON.stringify(engine.state);
+  expect(() => engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: dragon.instanceId } })).toThrow();
+  expect(() => engine.handle(a.id, { type: 'BUY_CARD', payload: { zone: 'wildMagic' } })).toThrow();
+  expect(JSON.stringify(engine.state)).toBe(before);
+});
+
+test('пул жетонов дохлых колдунов: по 4 на каждого игрока', () => {
+  const engine = game();
+  expect(engine.state.deadTokensPool).toHaveLength(8);
+  expect(engine.state.players.every(p => p.deadTokens.length === 0)).toBe(true);
+});
+
+test('смерть: жетон, возрождение с 20 жизнями и запись в журнале', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  b.health = 1;
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+
+  expect(b.health).toBe(20);
+  expect(b.deadTokens).toHaveLength(1);
+  expect(b.deadTokens[0].victoryPointsPenalty).toBe(3);
+  expect(engine.state.deadTokensPool).toHaveLength(7);
+  expect(engine.state.log.some(line => line.includes('погибает'))).toBe(true);
+
+  const view = engine.viewFor(a.id);
+  expect(view.players.find(p => p.id === b.id)?.deadTokens).toHaveLength(1);
+  expect(view.deadTokensPool).toHaveLength(7);
+});
+
+test('смерть: избыточный урон не мешает возрождению', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  b.health = 5;
+  const mega = createCardInstance('mega_fisting', a.id);
+  a.addToHand(mega);
+
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: mega.instanceId } });
+
+  expect(b.health).toBe(20);
+  expect(b.deadTokens).toHaveLength(1);
+  expect(engine.state.deadTokensPool).toHaveLength(7);
+});
+
+test('урон без смерти не выдаёт жетон', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  b.health = 20;
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+
+  expect(b.health).toBe(19);
+  expect(b.deadTokens).toHaveLength(0);
+  expect(engine.state.deadTokensPool).toHaveLength(8);
+});
+
+test('смерть без жетонов завершает игру', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  engine.state.deadTokensPool.splice(0);
+  b.health = 1;
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+
+  expect(engine.state.phase).toBe('ended');
+  expect(b.deadTokens).toHaveLength(0);
+  expect(engine.state.log.some(line => line.includes('Игра окончена'))).toBe(true);
+});
+
+test('журнал фиксирует розыгрыш, мощь и урон', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+
+  expect(engine.state.log.some(line => line.includes('разыгрывает «Палочка»'))).toBe(true);
+  expect(engine.state.log.some(line => line.includes('мощь +1'))).toBe(true);
+  expect(engine.state.log.some(line => line.includes('получает урон: 1 (20 → 19)'))).toBe(true);
+});
+
+test('журнал фиксирует лечение и добор', () => {
+  const engine = game();
+  const [a] = engine.state.players;
+  a.health = 15;
+  const card = createCardInstance('abrakadabrador', a.id);
+  a.addToHand(card);
+
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: card.instanceId } });
+
+  expect(engine.state.log.some(line => line.includes('лечится: +2 (15 → 17)'))).toBe(true);
+  expect(engine.state.log.some(line => line.includes('берёт карты: 1'))).toBe(true);
+});
+
+test('журнал фиксирует покупку и пополнение рынка в начале следующего хода', () => {
+  const engine = game();
+  const { players: [a], market } = engine.state;
+  const card = market[0];
+  a.addPower(card.cost);
+
+  engine.handle(a.id, { type: 'BUY_CARD', payload: { zone: 'market', cardIndex: 0 } });
+
+  expect(engine.state.log.some(line => line.includes(`покупает «${card.name}»`))).toBe(true);
+  expect(engine.state.log.some(line => line.includes('На барахолку выходит'))).toBe(false);
+
+  engine.handle(a.id, { type: 'END_TURN' });
+
+  expect(engine.state.log.some(line => line.includes('барахолка пополнена'))).toBe(true);
+});
+
+test('журнал фиксирует конец хода и передачу хода', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+
+  engine.handle(a.id, { type: 'END_TURN' });
+
+  expect(engine.state.log.some(line => line.includes('заканчивает ход'))).toBe(true);
+  expect(engine.state.log.some(line => line.includes(`Ход переходит к ${b.name}`))).toBe(true);
+});

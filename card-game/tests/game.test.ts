@@ -69,9 +69,68 @@ test('за ход можно купить несколько карт, рыно�
   expect(a.discardPile).toContain(second);
 });
 
+test('вялые палочки лежат отдельно и не попадают на рынок', () => {
+  const engine = game();
+  expect(engine.state.limpWandDeck).toHaveLength(16);
+  expect(engine.state.mainDeck.some(c => c.type === 'LimpWand')).toBe(false);
+  expect(engine.state.market.some(c => c.type === 'LimpWand')).toBe(false);
+});
+
+test('вялые палочки нельзя купить', () => {
+  const engine = game();
+  const [a] = engine.state.players;
+  a.addPower(10);
+
+  expect(() => engine.handle(a.id, {
+    type: 'BUY_CARD',
+    payload: { zone: 'limpWand' as any },
+  })).toThrow();
+
+  const wand = createCardInstance('limp_wand');
+  engine.state.market.push(wand);
+  expect(() => engine.handle(a.id, {
+    type: 'BUY_CARD',
+    payload: { zone: 'market', cardIndex: engine.state.market.length - 1 },
+  })).toThrow();
+
+  expect(engine.state.market).toContain(wand);
+  expect(a.discardPile).not.toContain(wand);
+  expect(a.powerThisTurn).toBe(10);
+});
+
+test('giveLimpWand выдаёт вялую палочку из отдельной стопки', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  const card = createCardInstance('priuktovy_zad', a.id);
+  a.addToHand(card);
+  const before = engine.state.limpWandDeck.length;
+
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: card.instanceId } });
+
+  expect(engine.state.limpWandDeck).toHaveLength(before - 1);
+  expect(b.discardPile.some(c => c.type === 'LimpWand')).toBe(true);
+  expect(engine.state.log.some(line => line.includes('получает «Вялая палочка»'))).toBe(true);
+  expect(a.powerThisTurn).toBe(2);
+});
+
+test('пустая стопка вялых палочек: наказание пропускается, остальные эффекты работают', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  engine.state.limpWandDeck.splice(0);
+  const card = createCardInstance('priuktovy_zad', a.id);
+  a.addToHand(card);
+
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: card.instanceId } });
+
+  expect(b.discardPile.some(c => c.type === 'LimpWand')).toBe(false);
+  expect(a.powerThisTurn).toBe(2);
+  expect(engine.state.log.some(line => line.includes('Вялых палочек не осталось'))).toBe(true);
+});
+
 test('невалидные сообщения отклоняются', () => {
   for (const message of [null, 'json', {}, { type: 'PLAY_CARD' }, { type: 'obs' },
-    { type: 'BUY_CARD', payload: { zone: 'market', cardIndex: -1 } }]) {
+    { type: 'BUY_CARD', payload: { zone: 'market', cardIndex: -1 } },
+    { type: 'BUY_CARD', payload: { zone: 'limpWand' } }]) {
     expect(() => parseCommand(message)).toThrow();
   }
 });

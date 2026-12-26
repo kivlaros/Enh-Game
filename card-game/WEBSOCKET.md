@@ -63,6 +63,8 @@
 | `{"type":"BUY_CARD","payload":{"zone":"wildMagic"}}` | Купить верхнюю карту «Шальной магии» (`wildMagicDeck[0]`). Индекс не принимается. |
 | `{"type":"END_TURN"}` | Рука и сыгранные карты идут в сброс, мощь обнуляется, игрок берёт 5 карт, ход переходит следующему. |
 
+Вялые палочки не покупаются: они лежат в отдельной стопке `limpWandDeck` (16 карт) и выдаются только эффектами `giveLimpWand`. Попытка купить карту типа `LimpWand` или отправить `zone: "limpWand"` вернёт `error`.
+
 После успешной игровой команды **всем** в комнате (включая наблюдателей) приходит свежий `gamestate`. Других подтверждений на игровые команды нет: только `gamestate` или `error`.
 
 Как выбрать цель на клиенте: возьми `card.onPlayEffects ?? card.effects ?? []`. Если у любого эффекта `target === "chosenEnemy"`, перед отправкой `PLAY_CARD` нужно выбрать противника. Если передать корректный `targetPlayerId` карте без такой цели, это не ошибка, но для не-`chosenEnemy` карт лучше его не передавать.
@@ -77,7 +79,7 @@
 {
   "gameId": "UUID", "turnOrder": ["UUID_A","UUID_B"], "currentTurnIndex": 0,
   "phase": "playerTurn", "log": ["Игра началась"],
-  "mainDeckCount": 57, "legendStackCount": 0,
+  "mainDeckCount": 55, "legendStackCount": 0,
   "market": [Card, Card, Card, Card, Card],
   "wildMagicDeck": [Card, ...], "limpWandDeck": [Card, ...],
   "mayhemDiscard": [], "deadTokensPool": [],
@@ -99,6 +101,7 @@
 - `hand` заполнена **только у тебя**, другим всегда `[]`. Своя рука — `players.find(p => p.id === myPlayerId).hand`.
 - `drawDeck` не отправляется никогда, вместо него `drawDeckCount`. `mainDeck` и `legendStack` заменены на `mainDeckCount` и `legendStackCount`.
 - Карты рынка, `wildMagicDeck`, `limpWandDeck`, `playArea`, `discardPile` видны полностью.
+- `limpWandDeck` — отдельная стопка вялых палочек (16 карт). Они не входят в `mainDeck`, не попадают на `market` и не покупаются; пополняются только эффектами `giveLimpWand`.
 - `turnOrder[0]` — первый игрок. Порядок хода сохраняется до конца партии.
 - Поля со значением `undefined` в JSON отсутствуют: `grandPrizeHolderId`, `rlyehControllerId`, `pendingDefense`, `familiar`, `propertyToken`, `ownerId`. Читай их через `field ?? null`.
 
@@ -113,7 +116,7 @@
 }
 ```
 
-`instanceId` — конкретная копия карты, нужен для `PLAY_CARD`. `id` — шаблон («знак», «палочка» и т.п.). У карт могут быть `onPlayEffects` вместо `effects`, а также неисполняемые пока `attackEffects` и `defenseEffects`. Сейчас поддерживаются `power`, `damage`, `heal`, `draw` с целями `self`, `chosenEnemy`, `allEnemies`, `leftEnemy` (следующий игрок), `rightEnemy` (предыдущий). Карта с неподдержанным эффектом при попытке розыгрыша даст `error` и останется в руке.
+`instanceId` — конкретная копия карты, нужен для `PLAY_CARD`. `id` — шаблон («знак», «палочка» и т.п.). У карт могут быть `onPlayEffects` вместо `effects`, а также `attackEffects` и `defenseEffects`. Сейчас поддерживаются `power`, `damage`, `heal`, `draw`, `giveLimpWand` с целями `self`, `chosenEnemy`, `allEnemies`, `leftEnemy` (следующий игрок), `rightEnemy` (предыдущий). Из `attackEffects` выполняется только `giveLimpWand`; остальные `attackEffects` и `defenseEffects` пока не исполняются. Карта с неподдержанным эффектом при попытке розыгрыша даст `error` и останется в руке.
 
 ## 6. Сценарий партии
 

@@ -45,15 +45,28 @@ export class Engine {
         if (!card) throw new Error('Карты нет в руке');
         resolvePlay(player, card, state.players, targetPlayerId, {
           onDamage: (target, amount, source) => this.handleDamage(target, amount, source),
+          giveLimpWand: target => {
+            const wand = state.limpWandDeck.shift();
+            if (!wand) return undefined;
+            wand.ownerId = target.id;
+            target.addToDiscard(wand);
+            return wand;
+          },
           log: message => this.log(message),
         });
         break;
       }
       case 'BUY_CARD': {
         const { zone, cardIndex = 0 } = action.payload;
-        const pile = zone === 'market' ? state.market : state.wildMagicDeck;
+        const pile = zone === 'market'
+          ? state.market
+          : zone === 'wildMagic'
+            ? state.wildMagicDeck
+            : undefined;
+        if (!pile) throw new Error('Неизвестная зона покупки');
         const card = pile[cardIndex];
         if (!card) throw new Error('Нет карты с таким индексом');
+        if (card.type === 'LimpWand') throw new Error('Вялые палочки нельзя купить');
         if (player.powerThisTurn < card.cost) throw new Error('Не хватает мощи');
         player.powerThisTurn -= card.cost;
         card.ownerId = player.id;
@@ -153,14 +166,12 @@ export class Engine {
   private initializeGameState(players: Player[], gameId: string): EngineState {
     // Основная колода: по 2 экземпляра каждой не-стартовой карты
     const nonStarterIds = generateMainDeckCardList();
-    let mainDeckCards: Card[] = [];
+    const mainDeckCards: Card[] = [];
     nonStarterIds.forEach((templateId) => {
       const instances = createMultipleInstances(templateId, 2);
       mainDeckCards.push(...instances);
     });
-    // Добавляем дополнительные вялые палочки
-    const extraLimpWands = createMultipleInstances("limp_wand", 5);
-    mainDeckCards.push(...extraLimpWands);
+    // Вялые палочки не входят в основную колоду: они лежат отдельной стопкой.
 
     // Перемешиваем основную колоду
     const shuffledMainDeck = shuffleArray(mainDeckCards);
@@ -174,8 +185,8 @@ export class Engine {
     // Стопка шальной магии (отдельно)
     const wildMagicDeck = createMultipleInstances("wild_magic", 5);
 
-    // Стопка вялых палочек (отдельно)
-    const limpWandDeck = createMultipleInstances("limp_wand", 10);
+    // Стопка вялых палочек: 16 карт, не покупаются, выдаются эффектами.
+    const limpWandDeck = createMultipleInstances("limp_wand", 16);
 
     // Пул жетонов дохлых колдунов: по 4 на каждого игрока.
     const deadTokensPool = createDeadTokenPool(players.length);

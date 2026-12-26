@@ -1,0 +1,8 @@
+{
+  // Bun ставится в %USERPROFILE%\.bun\bin и не всегда попадает в PATH
+  // уже запущенных процессов VS Code, из-за чего `bun` "не распознается".
+  // Дописываем каталог Bun в PATH для всех новых терминалов этого проекта.
+  "terminal.integrated.env.windows": {
+    "PATH": "${env:PATH};${env:USERPROFILE}\\.bun\\bin"
+  }
+}

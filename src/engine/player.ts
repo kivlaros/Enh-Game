@@ -50,8 +50,10 @@ export class Player implements PlayerInterface {
   /**
    * Берёт указанное количество карт из колоды в руку.
    * Если карт не хватает, перемешивает сброс и добавляет их.
+   * @returns сколько карт удалось взять
    */
-  drawCards(count: number): void {
+  drawCards(count: number): number {
+    let drawn = 0;
     for (let i = 0; i < count; i++) {
       if (this.drawDeck.length === 0) {
         this.shuffleDiscardIntoDrawDeck();
@@ -59,11 +61,13 @@ export class Player implements PlayerInterface {
       if (this.drawDeck.length > 0) {
         const card = this.drawDeck.shift()!;
         this.hand.push(card);
+        drawn++;
       } else {
         // Если после перемешивания всё ещё нет карт (например, сброс пуст), выходим
         break;
       }
     }
+    return drawn;
   }
 
   /**
@@ -131,9 +135,12 @@ export class Player implements PlayerInterface {
 
   /**
    * Лечит игрока, но не выше максимума.
+   * @returns фактическое количество восстановленных жизней
    */
-  heal(amount: number): void {
+  heal(amount: number): number {
+    const before = this.health;
     this.health = Math.min(this.health + amount, this.maxHealth);
+    return this.health - before;
   }
 
   // ---------- Мощь ----------

@@ -141,6 +141,7 @@ export interface DeadToken {
   effect?: CardEffect[]; // эффект жетона (может быть постоянным)
   isPermanent: boolean;
   victoryPointsPenalty: number; // сколько ПО отнимает в конце
+  reviveHealth?: number; // с каким запасом жизней воскресает игрок (по умолчанию 20)
 }
 
 // ==================== Состояние игры (GameState) ====================

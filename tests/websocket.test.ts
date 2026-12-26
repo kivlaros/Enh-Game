@@ -39,6 +39,7 @@ test('WebSocket: две независимые комнаты, наблюден�
       expect(gamestate.players[client === a ? 0 : 1].hand).toHaveLength(5);
       expect(gamestate.players[client === a ? 1 : 0].hand).toHaveLength(0);
       expect(gamestate.mainDeck).toBeUndefined();
+      expect(gamestate.deadTokensPool).toHaveLength(8);
     }
     return { a, b, roomId, playerId };
   }

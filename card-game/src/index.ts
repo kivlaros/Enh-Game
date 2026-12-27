@@ -4,7 +4,14 @@ import { RoomManager } from './room-manager/room-manager';
 
 export function createApp() {
   const rooms = new RoomManager();
-  return new Elysia().ws('/game', {
+  return new Elysia()
+    // Раздача изображений карт: GET /static/<файл>.png
+    .get('/static/*', ({ params }: { params: Record<string, string> }) => {
+      const name = params['*'] ?? '';
+      if (!name || name.includes('..')) return new Response('Not found', { status: 404 });
+      return Bun.file(`src/static/${name}`);
+    })
+    .ws('/game', {
     message(ws, message) {
       try {
         rooms.handle(ws, parseCommand(message));

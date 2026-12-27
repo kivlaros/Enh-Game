@@ -40,10 +40,11 @@ export interface Card {
   power?: number;
   victoryPoints?: number;
   isPermanent?: boolean;
-  effects?: CardEffect[];
+  image?: string;
   onPlayEffects?: CardEffect[];
   attackEffects?: CardEffect[];
   defenseEffects?: CardEffect[];
+  groupAttackEffects?: CardEffect[];
   instanceId: string;
   ownerId?: string;
 }

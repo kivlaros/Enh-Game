@@ -18,7 +18,7 @@ export function resolvePlay(
   targetId?: string,
   context: PlayContext = {},
 ) {
-  const playEffects = card.onPlayEffects ?? card.effects ?? [];
+  const playEffects = card.onPlayEffects ?? [];
   const punishmentEffects = (card.attackEffects ?? []).filter(
     effect => effect.keyword === 'giveLimpWand' && !effect.condition && !effect.then && !effect.optional,
   );

@@ -85,14 +85,17 @@ export interface CardTemplate {
   cost: number;
   power?: number; // базовая мощь (для простых карт, но лучше использовать эффекты)
   victoryPoints?: number;
-  // Эффекты при различных действиях
-  onPlayEffects?: CardEffect[];   // при розыгрыше
-  attackEffects?: CardEffect[];   // при использовании в атаке
-  defenseEffects?: CardEffect[];  // при использовании в защите
-  // Для обратной совместимости (постепенно заменять на onPlayEffects)
-  effects?: CardEffect[];
+  // Эффекты по фазам карты (единый стандарт):
+  onPlayEffects?: CardEffect[];      // при розыгрыше (текст вне меток)
+  attackEffects?: CardEffect[];      // под «Атака:»
+  defenseEffects?: CardEffect[];     // под «Защита:»
+  groupAttackEffects?: CardEffect[]; // под «Групповая атака:» (легенды)
   isPermanent: boolean;
   familiarOf?: string;
+  /** Путь к изображению карты, раздаётся сервером как /static/<файл>. */
+  image?: string;
+  /** Распознанный с карты текст (черновик для структурирования эффектов). */
+  description?: string;
   // defenseEffect убран, используем defenseEffects
 }
 

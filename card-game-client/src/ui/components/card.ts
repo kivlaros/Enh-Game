@@ -2,6 +2,7 @@
 
 import type { Card } from '../../protocol/messages';
 import { cardEffects, cardTypeLabel, effectLabel } from '../../protocol/cards';
+import { SERVER_HTTP_URL } from '../../config';
 import { el } from '../dom';
 
 const TYPE_CLASS: Record<string, string> = {
@@ -57,6 +58,15 @@ export function cardView(card: Card, options: CardViewOptions = {}): HTMLElement
   return el(
     'article',
     { class: classes.filter(Boolean).join(' ') },
+    card.image
+      ? el('img', {
+          class: 'card__image',
+          src: card.image.startsWith('http') ? card.image : SERVER_HTTP_URL + card.image,
+          alt: card.name,
+          loading: 'lazy',
+          style: 'display:block;width:100%;height:140px;object-fit:cover;border-radius:8px;margin-bottom:6px;',
+        })
+      : null,
     el(
       'header',
       { class: 'card__head' },

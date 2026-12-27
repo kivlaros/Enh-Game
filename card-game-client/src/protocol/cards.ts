@@ -49,7 +49,7 @@ export function phaseLabel(phase: string): string {
 
 /** Эффекты, которые срабатывают при розыгрыше карты. */
 export function cardEffects(card: Card): CardEffect[] {
-  return card.onPlayEffects ?? card.effects ?? [];
+  return card.onPlayEffects ?? [];
 }
 
 /** Карте нужен выбор противника перед PLAY_CARD. */

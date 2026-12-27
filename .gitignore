@@ -17,3 +17,11 @@ build/
 .DS_Store
 Thumbs.db
 /.vscode/
+
+# OCR / text-recognition tooling & data (not part of the game)
+card-game/tools/ocr/
+**/__pycache__/
+*.pyc
+
+# Scanned card images (kept locally, not committed)
+card-game/src/static/

@@ -1,7 +1,7 @@
 // Отображение карты в руке, на рынке и в стопках.
 
-import type { Card } from '../../protocol/messages';
-import { cardEffects, cardTypeLabel, effectLabel } from '../../protocol/cards';
+import type { Card, CardEffect } from '../../protocol/messages';
+import { cardTypeLabel, effectLabel } from '../../protocol/cards';
 import { SERVER_HTTP_URL } from '../../config';
 import { el } from '../dom';
 
@@ -30,7 +30,16 @@ export interface CardViewOptions {
 }
 
 export function cardView(card: Card, options: CardViewOptions = {}): HTMLElement {
-  const effects = cardEffects(card);
+  const effectGroups: { label: string | null; effects: CardEffect[] }[] = [
+    { label: null, effects: card.onPlayEffects ?? [] },
+    { label: 'Атака', effects: card.attackEffects ?? [] },
+    { label: 'Защита', effects: card.defenseEffects ?? [] },
+  ];
+  const effectRows = effectGroups.flatMap(group =>
+    group.effects.map(effect =>
+      el('li', {}, group.label ? el('b', { text: `${group.label}: ` }) : null, effectLabel(effect)),
+    ),
+  );
   const classes = ['card', TYPE_CLASS[card.type] ?? ''];
   if (options.selected) classes.push('card--selected');
   if (options.actionDisabled) classes.push('card--disabled');
@@ -74,12 +83,8 @@ export function cardView(card: Card, options: CardViewOptions = {}): HTMLElement
       el('span', { class: 'card__cost', title: 'Стоимость', text: String(card.cost) }),
     ),
     el('div', { class: 'card__meta' }, ...meta),
-    effects.length
-      ? el(
-          'ul',
-          { class: 'card__effects' },
-          ...effects.map(effect => el('li', { text: effectLabel(effect) })),
-        )
+    effectRows.length
+      ? el('ul', { class: 'card__effects' }, ...effectRows)
       : el('p', { class: 'card__effects card__effects--empty', text: 'Без эффекта' }),
     action,
   );

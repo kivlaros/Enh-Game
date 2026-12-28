@@ -31,6 +31,19 @@ export interface CardEffect {
   cardId?: string;
 }
 
+/** Текущая атака, ожидающая решений о защите. */
+export interface PendingDefense {
+  requestId: string;
+  attackerId: string;
+  cardId: string;
+  cardName: string;
+  chosenTargetId?: string;
+  targetIds: string[];
+  awaitingIds: string[];
+  defendedIds: string[];
+  attackEffects: CardEffect[];
+}
+
 /** Карта в руке, на рынке или в сбросе. */
 export interface Card {
   id: string;
@@ -90,6 +103,7 @@ export interface GameStateView {
   players: PlayerView[];
   grandPrizeHolderId?: string;
   rlyehControllerId?: string;
+  pendingDefense?: PendingDefense;
 }
 
 /**
@@ -106,7 +120,9 @@ export type ClientCommand =
   | { type: 'PLAY_CARD'; payload: { cardInstanceId: string; targetPlayerId?: string } }
   | { type: 'BUY_CARD'; payload: { zone: 'market'; cardIndex: number } }
   | { type: 'BUY_CARD'; payload: { zone: 'wildMagic' } }
-  | { type: 'END_TURN' };
+  | { type: 'END_TURN' }
+  | { type: 'DEFEND'; payload: { cardInstanceId: string } }
+  | { type: 'DECLINE_DEFEND' };
 
 /** Сообщения сервера. */
 export type ServerMessage =

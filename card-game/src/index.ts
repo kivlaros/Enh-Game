@@ -2,8 +2,8 @@ import { Elysia } from 'elysia';
 import { parseCommand } from './protocol';
 import { RoomManager } from './room-manager/room-manager';
 
-export function createApp() {
-  const rooms = new RoomManager();
+export function createApp(options: { testHands?: boolean } = {}) {
+  const rooms = new RoomManager(options);
   return new Elysia()
     // Раздача изображений карт: GET /static/<файл>.png
     .get('/static/*', ({ params }: { params: Record<string, string> }) => {

@@ -1,4 +1,4 @@
-import type { Card } from '../types/types';
+import type { Card, CardEffect, TargetType } from '../types/types';
 import type { Player } from './player';
 
 export interface PlayContext {
@@ -10,58 +10,161 @@ export interface PlayContext {
   log?: (message: string) => void;
 }
 
-// Сначала проверяем ВСЕ эффекты: ошибка цели не должна списать карту или дать мощь.
-export function resolvePlay(
+interface PlannedStep {
+  keyword: string;
+  value?: number;
+  targets: Player[];
+}
+
+export interface AttackPlan {
+  /** Эффекты «Атака» на самого атакующего: применяются сразу при розыгрыше. */
+  selfSteps: PlannedStep[];
+  /** Эффекты «Атака» против врагов: применяются после решений о защите. */
+  enemySteps: PlannedStep[];
+  /** ID целей, которые могут защищаться от атаки. */
+  targetIds: string[];
+}
+
+/** Для этих keyword значение обязательно. */
+const VALUE_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal']);
+/** Что движок умеет исполнять при розыгрыше карты. */
+export const PLAY_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal', 'giveLimpWand']);
+/** Что движок умеет исполнять в блоке «Атака». */
+export const ATTACK_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal', 'giveLimpWand']);
+/** Что движок умеет исполнять в блоке «Защита». */
+export const DEFENSE_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal', 'giveLimpWand', 'discardSelf']);
+
+function assertSupported(effects: CardEffect[], allowed: Set<string>, label: string): void {
+  for (const effect of effects) {
+    const valueMissing = VALUE_KEYWORDS.has(effect.keyword) && effect.value === undefined;
+    if (effect.condition || effect.then || effect.optional || !allowed.has(effect.keyword) || valueMissing) {
+      throw new Error(`${label}: эффект пока не поддерживается (${effect.keyword})`);
+    }
+  }
+}
+
+/** Годится ли карта как защитная: есть блок «Защита» и все его эффекты поддержаны. */
+export function canUseAsDefense(card: Card): boolean {
+  const effects = card.defenseEffects ?? [];
+  if (effects.length === 0) return false;
+  try {
+    assertSupported(effects, DEFENSE_KEYWORDS, 'Защита');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Игроки по часовой стрелке, начиная со следующего после source. */
+function clockwise(players: Player[], source: Player): Player[] {
+  const index = players.indexOf(source);
+  if (index === -1) return [...players];
+  return [...players.slice(index + 1), ...players.slice(0, index)];
+}
+
+function resolveTargets(
   source: Player,
+  target: TargetType | undefined,
+  players: Player[],
+  targetId: string | undefined,
+  attacker: Player | undefined,
+  restrictTo?: Set<string>,
+): Player[] {
+  const enemies = clockwise(players, source);
+  const enemy = targetId === undefined ? undefined : players.find(p => p.id === targetId && p !== source);
+  let list: Player[];
+  switch (target ?? 'self') {
+    case 'self':
+      return [source];
+    case 'chosenEnemy':
+      if (!enemy) throw new Error('Выберите противника');
+      list = [enemy];
+      break;
+    case 'leftEnemy':
+      list = [players[(players.indexOf(source) + 1) % players.length]];
+      break;
+    case 'rightEnemy':
+      list = [players[(players.indexOf(source) + players.length - 1) % players.length]];
+      break;
+    case 'allEnemies':
+      list = enemies;
+      break;
+    case 'allPlayers':
+      list = [...enemies, source];
+      break;
+    case 'strongestEnemy': {
+      const sorted = [...enemies].sort((a, b) => b.health - a.health);
+      list = sorted.length ? [sorted[0]] : [];
+      break;
+    }
+    case 'weakestEnemy': {
+      const sorted = [...enemies].sort((a, b) => a.health - b.health);
+      list = sorted.length ? [sorted[0]] : [];
+      break;
+    }
+    case 'attacker':
+      if (!attacker) throw new Error('Нет атакующего для ответного эффекта');
+      list = [attacker];
+      break;
+    default:
+      throw new Error(`Не поддерживается цель: ${target}`);
+  }
+  // При разрешении уже объявленной атаки бьём только по объявленным целям.
+  return restrictTo && (target ?? 'self') !== 'self' ? list.filter(player => restrictTo.has(player.id)) : list;
+}
+
+function planEffects(
+  source: Player,
+  effects: CardEffect[],
+  players: Player[],
+  targetId: string | undefined,
+  attacker: Player | undefined,
+  restrictTo?: Set<string>,
+): PlannedStep[] {
+  return effects.map(effect => ({
+    keyword: effect.keyword,
+    value: effect.value,
+    targets: resolveTargets(source, effect.target, players, targetId, attacker, restrictTo),
+  }));
+}
+
+/** Проверяет и рассчитывает блок «Атака» до любых изменений состояния. */
+export function planAttack(
+  attacker: Player,
+  effects: CardEffect[],
+  players: Player[],
+  options: { targetId?: string; restrictTo?: Set<string> } = {},
+): AttackPlan {
+  assertSupported(effects, ATTACK_KEYWORDS, 'Атака');
+  const selfEffects = effects.filter(effect => (effect.target ?? 'self') === 'self');
+  const enemyEffects = effects.filter(effect => (effect.target ?? 'self') !== 'self');
+  const selfSteps = planEffects(attacker, selfEffects, players, options.targetId, undefined);
+  const enemySteps = planEffects(attacker, enemyEffects, players, options.targetId, undefined, options.restrictTo);
+  const targetIds = [...new Set(enemySteps.flatMap(step => step.targets.map(target => target.id)))]
+    .filter(id => id !== attacker.id);
+  return { selfSteps, enemySteps, targetIds };
+}
+
+/** Проверяет и рассчитывает защиту; вызывать до сброса карты. */
+export function planDefense(
+  defender: Player,
   card: Card,
   players: Player[],
-  targetId?: string,
-  context: PlayContext = {},
-) {
-  const playEffects = card.onPlayEffects ?? [];
-  const punishmentEffects = (card.attackEffects ?? []).filter(
-    effect => effect.keyword === 'giveLimpWand' && !effect.condition && !effect.then && !effect.optional,
+  attacker: Player,
+): PlannedStep[] {
+  const effects = card.defenseEffects ?? [];
+  if (effects.length === 0) throw new Error('Эта карта не защищает');
+  assertSupported(effects, DEFENSE_KEYWORDS, 'Защита');
+  return planEffects(
+    defender,
+    effects.filter(effect => effect.keyword !== 'discardSelf'),
+    players,
+    undefined,
+    attacker,
   );
-  const effects = [...playEffects, ...punishmentEffects];
-  const enemy = players.find(p => p.id === targetId && p !== source);
-  if (targetId !== undefined && !enemy) throw new Error('Неверная цель');
-  const index = players.indexOf(source);
-  const steps = effects.map(effect => {
-    const { keyword, value, target = 'self' } = effect;
-    const supportedKeywords = ['power', 'damage', 'draw', 'heal', 'giveLimpWand'];
-    if (effect.condition || effect.then || (effect.optional && card.id !== 'wild_magic') ||
-        !supportedKeywords.includes(keyword) || (keyword !== 'giveLimpWand' && value === undefined)) {
-      throw new Error(`Эффект пока не поддерживается: ${keyword}`);
-    }
-    let targets: Player[];
-    switch (target) {
-      case 'self': targets = [source]; break;
-      case 'chosenEnemy':
-        if (!enemy) throw new Error('Выберите противника');
-        targets = [enemy];
-        break;
-      case 'allEnemies':
-        // По правилам эффект применяется по часовой стрелке, начиная со следующего игрока.
-        targets = [...players.slice(index + 1), ...players.slice(0, index)];
-        break;
-      case 'leftEnemy': targets = [players[(index + 1) % players.length]]; break;
-      case 'rightEnemy': targets = [players[(index + players.length - 1) % players.length]]; break;
-      default: throw new Error(`Не поддерживается цель: ${target}`);
-    }
-    return { keyword, value, targets };
-  });
+}
 
-  const chosenTarget = effects.some(effect => effect.target === 'chosenEnemy') ? enemy : undefined;
-  context.log?.(
-    `${source.name} разыгрывает «${card.name}»${chosenTarget ? ` против ${chosenTarget.name}` : ''}`,
-  );
-
-  source.playCard(card.instanceId);
-  const basePower = card.power ?? 0;
-  if (basePower > 0) {
-    source.addPower(basePower);
-    context.log?.(`${source.name}: мощь +${basePower} (итого ${source.powerThisTurn})`);
-  }
+function applySteps(steps: PlannedStep[], source: Player, context: PlayContext): void {
   for (const { keyword, value, targets } of steps) {
     for (const player of targets) {
       switch (keyword) {
@@ -101,7 +204,80 @@ export function resolvePlay(
           }
           break;
         }
+        case 'discardSelf':
+          // Карта защиты уже сброшена в сброс как стоимость защиты.
+          break;
+        default:
+          throw new Error(`Эффект пока не поддерживается: ${keyword}`);
       }
     }
   }
+}
+
+export interface PlayResult {
+  /** Атака, которая ждёт решений о защите, или undefined. */
+  attack?: AttackPlan;
+}
+
+/**
+ * Сначала проверяем ВСЕ эффекты: ошибка цели не должна списать карту или дать мощь.
+ * Блок «Атака» с целями-врагами возвращается движку: он запускает фазу защиты.
+ */
+export function resolvePlay(
+  source: Player,
+  card: Card,
+  players: Player[],
+  targetId?: string,
+  context: PlayContext = {},
+): PlayResult {
+  const playEffects = card.onPlayEffects ?? [];
+  assertSupported(playEffects, PLAY_KEYWORDS, 'Разыгрыш');
+  const playSteps = planEffects(source, playEffects, players, targetId, undefined);
+  const attack = card.attackEffects?.length
+    ? planAttack(source, card.attackEffects, players, { targetId })
+    : undefined;
+
+  const enemy = targetId === undefined ? undefined : players.find(p => p.id === targetId && p !== source);
+  context.log?.(
+    `${source.name} разыгрывает «${card.name}»${enemy ? ` против ${enemy.name}` : ''}`,
+  );
+
+  source.playCard(card.instanceId);
+  const basePower = card.power ?? 0;
+  if (basePower > 0) {
+    source.addPower(basePower);
+    context.log?.(`${source.name}: мощь +${basePower} (итого ${source.powerThisTurn})`);
+  }
+  applySteps(playSteps, source, context);
+  if (attack) applySteps(attack.selfSteps, source, context);
+
+  return { attack: attack && attack.enemySteps.length > 0 ? attack : undefined };
+}
+
+/** Применяет атаку к целям, которые не защитились (порядок уже по часовой стрелке). */
+export function resolveAttack(
+  attacker: Player,
+  plan: AttackPlan,
+  defendedIds: string[],
+  context: PlayContext,
+): void {
+  const defended = new Set(defendedIds);
+  const steps = plan.enemySteps.map(step => ({
+    ...step,
+    targets: step.targets.filter(player => player.id === attacker.id || !defended.has(player.id)),
+  }));
+  applySteps(steps, attacker, context);
+}
+
+/** Сбрасывает карту защиты как стоимость и применяет её эффекты (включая урон атакующему). */
+export function resolveDefense(
+  defender: Player,
+  card: Card,
+  players: Player[],
+  attacker: Player,
+  context: PlayContext,
+): void {
+  const steps = planDefense(defender, card, players, attacker);
+  if (!defender.discardFromHand(card.instanceId)) throw new Error('Карты нет в руке');
+  applySteps(steps, defender, context);
 }

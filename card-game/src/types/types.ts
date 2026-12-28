@@ -149,6 +149,19 @@ export interface DeadToken {
 
 // ==================== Состояние игры (GameState) ====================
 
+/** Ожидание решений о защите от текущей атаки. */
+export interface PendingDefense {
+  requestId: string; // уникальный ID запроса
+  attackerId: string; // кто атакует
+  cardId: string; // шаблон карты атаки
+  cardName: string; // имя карты атаки (для лога и клиента)
+  chosenTargetId?: string; // выбранная цель для chosenEnemy
+  targetIds: string[]; // все цели атаки
+  awaitingIds: string[]; // кто ещё не решил, защищаться ли
+  defendedIds: string[]; // кто уже защитился
+  attackEffects: CardEffect[]; // эффекты «Атака» против врагов
+}
+
 // Фазы игры
 export type GamePhase =
   | "waiting" // ожидание игроков (до старта)
@@ -179,13 +192,7 @@ export interface GameState {
   rlyehControllerId?: string; // ID игрока, контролирующего Р'льех (если есть)
 
   // Для обработки защиты
-  pendingDefense?: {
-    requestId: string; // уникальный ID запроса
-    attackerId: string; // кто атакует
-    effect: CardEffect; // эффект атаки
-    targetIds: string[]; // ID целей, которые могут защищаться
-    expiresAt: number; // таймстемп, до которого ждём ответы
-  };
+  pendingDefense?: PendingDefense;
 
   // Лог событий (для отображения)
   log: string[];
@@ -220,4 +227,6 @@ export type ClientAction =
       type: "BUY_CARD";
       payload: { zone: "market" | "wildMagic"; cardIndex?: number };
     }
-  | { type: "END_TURN" };
+  | { type: "END_TURN" }
+  | { type: "DEFEND"; payload: { cardInstanceId: string } }
+  | { type: "DECLINE_DEFEND" };

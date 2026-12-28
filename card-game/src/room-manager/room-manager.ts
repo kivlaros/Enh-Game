@@ -18,6 +18,8 @@ export class RoomManager {
   private rooms = new Map<string, Session>();
   private members = new Map<string, { session: Session; playerId?: string }>();
 
+  constructor(private readonly engineOptions: { testHands?: boolean } = {}) {}
+
   handle(ws: Connection, command: Command) {
     const member = this.members.get(ws.id);
     if (command.type === 'leave') {
@@ -78,7 +80,7 @@ export class RoomManager {
         if (room.players.length < 2 || !room.players.every(p => p.ready)) {
           throw new Error('Нужны хотя бы два игрока и готовность всех участников');
         }
-        session.engine = new Engine(room.roomId, room.players);
+        session.engine = new Engine(room.roomId, room.players, this.engineOptions);
         room.status = 'playing';
         this.publish(session, session.engine, true);
         return;

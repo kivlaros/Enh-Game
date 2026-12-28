@@ -242,6 +242,16 @@ export class AppController {
     this.send({ type: 'END_TURN' });
   }
 
+  /** Ответить на атаку картой защиты с руки. */
+  defend(cardInstanceId: string): void {
+    this.send({ type: 'DEFEND', payload: { cardInstanceId } });
+  }
+
+  /** Отказаться от защиты: атака применяется в полном объёме. */
+  declineDefense(): void {
+    this.send({ type: 'DECLINE_DEFEND' });
+  }
+
   /** Включает режим выбора противника для карты с целью chosenEnemy. */
   beginTargeting(cardInstanceId: string): void {
     this.store.set({ pendingTargetCardId: cardInstanceId });

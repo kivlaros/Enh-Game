@@ -17,6 +17,8 @@
 
 Сервер должен быть запущен до клиента.
 
+Для проверки атаки и защиты: `card-game/start-server-test-hands.bat`. Каждому в стартовую руку попадут «Палочка» (`wand`), «Чегой-то» (`chetoy_to`), «Крысы-скеитеры с Марса» (`krysy_skeytery_s_marsa`), «Уторилла» (`utorilla`) и «Нечестивый Грааль» (`nechestivyy_graal`). Вручную: `$env:TEST_HANDS="1"; bun run dev` в `card-game`.
+
 ## Проверки
 
 ```bash

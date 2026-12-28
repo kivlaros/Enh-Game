@@ -38,7 +38,11 @@ export function parseCommand(raw: unknown): Command {
     case 'ready':
       if (typeof data.ready !== 'boolean') throw new Error('ready: нужен boolean');
       return { type, ready: data.ready };
-    case 'start': case 'leave': case 'END_TURN': return { type };
+    case 'start': case 'leave': case 'END_TURN': case 'DECLINE_DEFEND': return { type };
+    case 'DEFEND': {
+      const p = fields(data.payload);
+      return { type, payload: { cardInstanceId: text(p.cardInstanceId, 'cardInstanceId') } };
+    }
     case 'PLAY_CARD': {
       const p = fields(data.payload);
       return { type, payload: {

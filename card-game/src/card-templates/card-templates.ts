@@ -85,7 +85,8 @@ export const cardTemplates: Record<string, CardTemplate> = {
     victoryPoints: 5,
     isPermanent: false,
     description: "Возьми 3 карты и отхвати 3 урона.\nГрупповая атака: каждый колдун кладёт любую карту со своей руки в стопку сброса своего левого врага, и этот враг отхватывает столько урона, какова удвоенная стоимость полученной им карты.",
-    onPlayEffects: [{"keyword": "damage", "value": 3, "target": "chosenEnemy"}, {"keyword": "draw", "value": 3, "target": "self"}],
+    onPlayEffects: [{"keyword": "draw", "value": 3, "target": "self"}],
+    attackEffects: [{"keyword": "damage", "value": 3, "target": "chosenEnemy"}],
   },
   mayhem_508803: {
     id: 'mayhem_508803',
@@ -157,8 +158,9 @@ export const cardTemplates: Record<string, CardTemplate> = {
     power: 2,
     victoryPoints: 2,
     isPermanent: false,
-    description: "нанеси 10 урона выбранному врагу.",
-    onPlayEffects: [{"keyword": "damage", "value": 10, "target": "chosenEnemy"}],
+    description: "Атака: нанеси 10 урона выбранному врагу.",
+    onPlayEffects: [],
+    attackEffects: [{"keyword": "damage", "value": 10, "target": "chosenEnemy"}],
   },
   mayhem_881646: {
     id: 'mayhem_881646',
@@ -203,8 +205,9 @@ export const cardTemplates: Record<string, CardTemplate> = {
     power: 2,
     victoryPoints: 1,
     isPermanent: false,
-    description: "нанеси 5 урона выбранному врагу.",
-    onPlayEffects: [{"keyword": "damage", "value": 5, "target": "chosenEnemy"}],
+    description: "Атака: нанеси 5 урона выбранному врагу.",
+    onPlayEffects: [],
+    attackEffects: [{"keyword": "damage", "value": 5, "target": "chosenEnemy"}],
   },
   mayhem_650720: {
     id: 'mayhem_650720',
@@ -701,7 +704,8 @@ export const cardTemplates: Record<string, CardTemplate> = {
     victoryPoints: 0,
     isPermanent: false,
     description: "Атака: нанеси 1 урон выбранному колдуну. Если он от этого подох, возьми 2 карты.",
-    onPlayEffects: [{"keyword": "damage", "value": 1, "target": "chosenEnemy"}],
+    onPlayEffects: [],
+    attackEffects: [{"keyword": "damage", "value": 1, "target": "chosenEnemy"}],
   },
   tribuchee_boloto: {
     id: 'tribuchee_boloto',
@@ -866,7 +870,8 @@ export const cardTemplates: Record<string, CardTemplate> = {
     victoryPoints: 2,
     isPermanent: false,
     description: "Атака: каждый враг получает вялую палочку. За каждого врага, избежавшего этой атаки, накрути 4 жизни.",
-    onPlayEffects: [{"keyword": "power", "value": 2, "target": "self"}, {"keyword": "giveLimpWand", "target": "allEnemies", "cardId": "limp_wand"}],
+    onPlayEffects: [{"keyword": "power", "value": 2, "target": "self"}],
+    attackEffects: [{"keyword": "giveLimpWand", "target": "allEnemies", "cardId": "limp_wand"}],
   },
   sumka_radosti: {
     id: 'sumka_radosti',
@@ -950,7 +955,8 @@ export const cardTemplates: Record<string, CardTemplate> = {
     victoryPoints: 1,
     isPermanent: false,
     description: "Возьми 1 карту.\nАтака: нанеси 6 урона правому или левому врагу.",
-    onPlayEffects: [{"keyword": "damage", "value": 6, "target": "leftEnemy"}],
+    onPlayEffects: [{"keyword": "draw", "value": 1, "target": "self"}],
+    attackEffects: [{"keyword": "damage", "value": 6, "target": "leftEnemy"}],
   },
   fatalizator: {
     id: 'fatalizator',

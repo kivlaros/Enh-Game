@@ -65,3 +65,63 @@ test('WebSocket: две независимые комнаты, наблюден�
     await app.stop(true);
   }
 });
+
+test('WebSocket: атака ждёт защиту, отказ применяет урон', async () => {
+  const app = createApp({ testHands: true }).listen({ hostname: '127.0.0.1', port: 0 });
+  const sockets: WebSocket[] = [];
+  async function connect() {
+    const ws = new WebSocket(`ws://127.0.0.1:${app.server!.port}/game`);
+    sockets.push(ws);
+    await new Promise<void>((resolve, reject) => {
+      ws.onopen = () => resolve();
+      ws.onerror = reject;
+    });
+    const queue = new ReadableStream<string>({
+      start(controller) { ws.onmessage = e => controller.enqueue(String(e.data)); },
+    }).getReader();
+    return {
+      send: (data: object) => ws.send(JSON.stringify(data)),
+      async next(type: string) {
+        const msg = JSON.parse((await queue.read()).value!);
+        expect(msg.type).toBe(type);
+        return msg;
+      },
+    };
+  }
+  try {
+    const a = await connect();
+    const b = await connect();
+    a.send({ type: 'create', playerName: 'А' });
+    const { room: { roomId } } = await a.next('roomCreated');
+    b.send({ type: 'join', roomId, playerName: 'Б' });
+    await b.next('joined');
+    await b.next('playerJoined');
+    await a.next('playerJoined');
+    a.send({ type: 'start' });
+
+    await a.next('gameStarted');
+    const aState = (await a.next('gamestate')).gamestate;
+    await b.next('gameStarted');
+    const bState = (await b.next('gamestate')).gamestate;
+    const bId = bState.players[1].id;
+    const wand = aState.players[0].hand.find((card: { id: string }) => card.id === 'wand');
+    expect(wand).toBeTruthy();
+
+    a.send({ type: 'PLAY_CARD', payload: { cardInstanceId: wand.instanceId, targetPlayerId: bId } });
+    const afterAttack = (await a.next('gamestate')).gamestate;
+    expect(afterAttack.phase).toBe('awaitingDefense');
+    expect(afterAttack.pendingDefense.awaitingIds).toContain(bId);
+    expect(afterAttack.players.find((p: { id: string }) => p.id === bId).health).toBe(20);
+    await b.next('gamestate');
+
+    b.send({ type: 'DECLINE_DEFEND' });
+    await b.next('gamestate');
+    const afterDecline = (await a.next('gamestate')).gamestate;
+    expect(afterDecline.phase).toBe('playerTurn');
+    expect(afterDecline.pendingDefense).toBeUndefined();
+    expect(afterDecline.players.find((p: { id: string }) => p.id === bId).health).toBe(19);
+  } finally {
+    for (const ws of sockets) ws.close();
+    await app.stop(true);
+  }
+});

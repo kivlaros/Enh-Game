@@ -18,6 +18,8 @@ test('неверная цель не тратит карту; второй иг�
   expect(a.hand).toContain(wand);
   expect(a.powerThisTurn).toBe(0);
   engine.handle(a.id, { type: 'PLAY_CARD', payload: { ...payload, targetPlayerId: b.id } });
+  expect(engine.state.phase).toBe('awaitingDefense');
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
   expect(b.health).toBe(19);
   expect(a.powerThisTurn).toBe(1);
   engine.handle(a.id, { type: 'END_TURN' });
@@ -106,6 +108,8 @@ test('giveLimpWand выдаёт вялую палочку из отдельно�
   const before = engine.state.limpWandDeck.length;
 
   engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: card.instanceId } });
+  expect(engine.state.phase).toBe('awaitingDefense');
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
 
   expect(engine.state.limpWandDeck).toHaveLength(before - 1);
   expect(b.discardPile.some(c => c.type === 'LimpWand')).toBe(true);
@@ -121,10 +125,58 @@ test('пустая стопка вялых палочек: наказание п
   a.addToHand(card);
 
   engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: card.instanceId } });
+  expect(engine.state.phase).toBe('awaitingDefense');
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
 
   expect(b.discardPile.some(c => c.type === 'LimpWand')).toBe(false);
   expect(a.powerThisTurn).toBe(2);
   expect(engine.state.log.some(line => line.includes('Вялых палочек не осталось'))).toBe(true);
+});
+
+test('режим тестовых рук: атаки и защиты в стартовой руке', () => {
+  const engine = new Engine('test-hands', [
+    { playerId: 'p1', name: 'A' },
+    { playerId: 'p2', name: 'B' },
+  ], { testHands: true });
+
+  for (const player of engine.state.players) {
+    const ids = player.hand.map(card => card.id);
+    expect(ids).toHaveLength(5);
+    expect(ids).toContain('wand');
+    expect(ids).toContain('chetoy_to');
+    expect(ids).toContain('krysy_skeytery_s_marsa');
+    expect(ids).toContain('utorilla');
+    expect(ids).toContain('nechestivyy_graal');
+  }
+  expect(engine.state.log.some(line => line.includes('тестовых рук'))).toBe(true);
+});
+
+test('тестовая раздача: атака палочкой и защита крысами', () => {
+  const engine = new Engine('test-hands', [
+    { playerId: 'p1', name: 'A' },
+    { playerId: 'p2', name: 'B' },
+  ], { testHands: true });
+  const [a, b] = engine.state.players;
+  const wand = a.hand.find(card => card.id === 'wand')!;
+  const guard = b.hand.find(card => card.id === 'krysy_skeytery_s_marsa')!;
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+  expect(engine.state.phase).toBe('awaitingDefense');
+
+  engine.handle(b.id, { type: 'DEFEND', payload: { cardInstanceId: guard.instanceId } });
+
+  expect(b.health).toBe(20);
+  expect(engine.state.phase).toBe('playerTurn');
+});
+
+test('команды защиты проходят парсинг', () => {
+  expect(parseCommand({ type: 'DEFEND', payload: { cardInstanceId: 'card-1' } }))
+    .toEqual({ type: 'DEFEND', payload: { cardInstanceId: 'card-1' } });
+  expect(parseCommand({ type: 'DECLINE_DEFEND' })).toEqual({ type: 'DECLINE_DEFEND' });
+  expect(() => parseCommand({ type: 'DEFEND' })).toThrow();
 });
 
 test('невалидные сообщения отклоняются', () => {
@@ -163,6 +215,7 @@ test('смерть: жетон, возрождение с 20 жизнями и �
     type: 'PLAY_CARD',
     payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
   });
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
 
   expect(b.health).toBe(20);
   expect(b.deadTokens).toHaveLength(1);
@@ -183,6 +236,8 @@ test('смерть: избыточный урон не мешает возрож
   a.addToHand(mega);
 
   engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: mega.instanceId } });
+  expect(engine.state.phase).toBe('awaitingDefense');
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
 
   expect(b.health).toBe(20);
   expect(b.deadTokens).toHaveLength(1);
@@ -200,6 +255,7 @@ test('урон без смерти не выдаёт жетон', () => {
     type: 'PLAY_CARD',
     payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
   });
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
 
   expect(b.health).toBe(19);
   expect(b.deadTokens).toHaveLength(0);
@@ -218,6 +274,8 @@ test('смерть без жетонов завершает игру', () => {
     type: 'PLAY_CARD',
     payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
   });
+  expect(engine.state.phase).toBe('awaitingDefense');
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
 
   expect(engine.state.phase).toBe('ended');
   expect(b.deadTokens).toHaveLength(0);
@@ -234,6 +292,7 @@ test('журнал фиксирует розыгрыш, мощь и урон', (
     type: 'PLAY_CARD',
     payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
   });
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
 
   expect(engine.state.log.some(line => line.includes('разыгрывает «Палочка»'))).toBe(true);
   expect(engine.state.log.some(line => line.includes('мощь +1'))).toBe(true);
@@ -277,4 +336,168 @@ test('журнал фиксирует конец хода и передачу х
 
   expect(engine.state.log.some(line => line.includes('заканчивает ход'))).toBe(true);
   expect(engine.state.log.some(line => line.includes(`Ход переходит к ${b.name}`))).toBe(true);
+});
+
+test('защита: карта защиты сбрасывается и отменяет урон', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  a.hand.splice(0);
+  b.hand.splice(0);
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+  const guard = createCardInstance('krysy_skeytery_s_marsa', b.id);
+  b.addToHand(guard);
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+
+  expect(engine.state.phase).toBe('awaitingDefense');
+  expect(engine.state.pendingDefense?.awaitingIds).toEqual([b.id]);
+  expect(b.health).toBe(20);
+
+  engine.handle(b.id, { type: 'DEFEND', payload: { cardInstanceId: guard.instanceId } });
+
+  expect(engine.state.phase).toBe('playerTurn');
+  expect(engine.state.pendingDefense).toBeUndefined();
+  expect(b.health).toBe(20);
+  expect(b.hand).not.toContain(guard);
+  expect(b.discardPile).toContain(guard);
+  expect(a.powerThisTurn).toBe(1);
+});
+
+test('отказ от защиты: атака применяется полностью', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  a.hand.splice(0);
+  b.hand.splice(0);
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+  b.addToHand(createCardInstance('krysy_skeytery_s_marsa', b.id));
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+  expect(engine.state.phase).toBe('awaitingDefense');
+
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
+
+  expect(engine.state.phase).toBe('playerTurn');
+  expect(b.health).toBe(19);
+});
+
+test('защита может нанести ответный урон атакующему', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  a.hand.splice(0);
+  b.hand.splice(0);
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+  const graal = createCardInstance('nechestivyy_graal', b.id);
+  b.addToHand(graal);
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+  engine.handle(b.id, { type: 'DEFEND', payload: { cardInstanceId: graal.instanceId } });
+
+  expect(a.health).toBe(15);
+  expect(b.health).toBe(20);
+  expect(b.hand).toHaveLength(1);
+  expect(engine.state.log.some(line => line.includes('защищается картой'))).toBe(true);
+});
+
+test('нельзя защититься картой без блока «Защита»', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  a.hand.splice(0);
+  b.hand.splice(0);
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+  b.addToHand(createCardInstance('krysy_skeytery_s_marsa', b.id));
+  const sign = createCardInstance('sign', b.id);
+  b.addToHand(sign);
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+
+  expect(() => engine.handle(b.id, { type: 'DEFEND', payload: { cardInstanceId: sign.instanceId } })).toThrow();
+  expect(engine.state.phase).toBe('awaitingDefense');
+  expect(b.hand).toContain(sign);
+});
+
+test('атака по всем врагам: каждая цель отвечает отдельно', () => {
+  const seats = [
+    { playerId: 'p1', name: 'A' },
+    { playerId: 'p2', name: 'B' },
+    { playerId: 'p3', name: 'C' },
+  ];
+  const engine = new Engine('test3', seats);
+  const [a, b, c] = engine.state.players;
+  a.hand.splice(0);
+  b.hand.splice(0);
+  c.hand.splice(0);
+  const card = createCardInstance('chetoy_to', a.id);
+  a.addToHand(card);
+  b.addToHand(createCardInstance('utorilla', b.id));
+
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: card.instanceId } });
+
+  expect(engine.state.phase).toBe('awaitingDefense');
+  expect(engine.state.pendingDefense?.awaitingIds).toEqual([b.id, c.id]);
+  expect(engine.state.log.some(line => line.includes(`${c.name} не может защититься`))).toBe(true);
+
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
+  expect(engine.state.phase).toBe('awaitingDefense');
+  engine.handle(c.id, { type: 'DECLINE_DEFEND' });
+
+  expect(b.health).toBe(17);
+  expect(c.health).toBe(17);
+  expect(engine.state.phase).toBe('playerTurn');
+});
+
+test('цель без карт защиты всё равно получает выбор', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  a.hand.splice(0);
+  b.hand.splice(0);
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+
+  expect(engine.state.phase).toBe('awaitingDefense');
+  expect(engine.state.pendingDefense?.awaitingIds).toEqual([b.id]);
+  expect(b.health).toBe(20);
+
+  engine.handle(b.id, { type: 'DECLINE_DEFEND' });
+
+  expect(b.health).toBe(19);
+  expect(engine.state.phase).toBe('playerTurn');
+});
+
+test('во время ожидания защиты нельзя завершить ход', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  a.hand.splice(0);
+  b.hand.splice(0);
+  const wand = createCardInstance('wand', a.id);
+  a.addToHand(wand);
+  b.addToHand(createCardInstance('krysy_skeytery_s_marsa', b.id));
+
+  engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: wand.instanceId, targetPlayerId: b.id },
+  });
+
+  expect(() => engine.handle(a.id, { type: 'END_TURN' })).toThrow();
+  expect(engine.state.phase).toBe('awaitingDefense');
 });

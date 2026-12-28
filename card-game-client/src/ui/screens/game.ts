@@ -2,8 +2,14 @@
 
 import type { AppController } from '../../core/controller';
 import type { AppState } from '../../core/store';
-import type { Card, GameStateView, PlayerView } from '../../protocol/messages';
-import { cardNeedsTarget, currentTurnPlayerId, isPlayerTurn, phaseLabel } from '../../protocol/cards';
+import type { Card, GameStateView, PendingDefense, PlayerView } from '../../protocol/messages';
+import {
+  canDefendWith,
+  cardNeedsTarget,
+  currentTurnPlayerId,
+  isPlayerTurn,
+  phaseLabel,
+} from '../../protocol/cards';
 import { el } from '../dom';
 import { cardView } from '../components/card';
 
@@ -36,14 +42,19 @@ export function renderBoard(state: AppState, controller: AppController, options:
   const opponents = game.players.filter(player => player.id !== myId);
   const myTurn = isPlayerTurn(game, myId);
   const current = game.players.find(player => player.id === currentTurnPlayerId(game)) ?? null;
+  const pendingDefense = game.pendingDefense ?? null;
+  const mustDefend = Boolean(myId && pendingDefense && pendingDefense.awaitingIds.includes(myId));
   const pendingCard =
     state.pendingTargetCardId && me
       ? me.hand.find(card => card.instanceId === state.pendingTargetCardId) ?? null
       : null;
 
   const main = el('div', { class: 'game__main' });
+  if (pendingDefense) {
+    main.append(renderDefensePanel(game, pendingDefense, myId, mustDefend, controller));
+  }
   if (!options.spectator) {
-    main.append(renderMyPanel(me, myTurn, pendingCard, controller));
+    main.append(renderMyPanel(me, myTurn, pendingCard, controller, mustDefend));
   }
   main.append(renderMarket(game, me, myTurn, controller));
   main.append(renderLog(game));
@@ -113,11 +124,58 @@ function healthBar(player: PlayerView): HTMLElement {
 }
 
 
+function renderDefensePanel(
+  game: GameStateView,
+  pending: PendingDefense,
+  myId: string | null,
+  mustDefend: boolean,
+  controller: AppController,
+): HTMLElement {
+  const nameOf = (id: string) => game.players.find(player => player.id === id)?.name ?? id;
+  const statusOf = (id: string) =>
+    pending.defendedIds.includes(id)
+      ? 'защитился'
+      : pending.awaitingIds.includes(id)
+        ? 'решает'
+        : 'не защищается';
+  const defender = myId ? game.players.find(player => player.id === myId) ?? null : null;
+  const hasGuard = Boolean(defender?.hand.some(canDefendWith));
+  return el(
+    'section',
+    { class: 'panel defense-panel' },
+    el('h2', { class: 'panel__title', text: `Атака: «${pending.cardName}»` }),
+    el('p', {
+      class: 'muted small',
+      text: `Атакует ${nameOf(pending.attackerId)}. Цели: ${pending.targetIds
+        .map(id => `${nameOf(id)} (${statusOf(id)})`)
+        .join(', ')}.`,
+    }),
+    mustDefend
+      ? el('p', {
+          class: 'muted small',
+          text: hasGuard
+            ? 'Выберите карту защиты на руке или откажитесь от защиты.'
+            : 'У вас нет карт защиты на руке — остаётся отказаться от защиты.',
+        })
+      : myId === pending.attackerId
+        ? el('p', { class: 'muted small', text: 'Идёт ожидание решений целей о защите.' })
+        : null,
+    mustDefend
+      ? el(
+          'button',
+          { class: 'btn btn--ghost', type: 'button', onclick: () => controller.declineDefense() },
+          'Не защищаться',
+        )
+      : null,
+  );
+}
+
 function renderMyPanel(
   me: PlayerView | null,
   myTurn: boolean,
   pendingCard: Card | null,
   controller: AppController,
+  mustDefend: boolean,
 ): HTMLElement {
   if (!me) {
     return el(
@@ -132,18 +190,25 @@ function renderMyPanel(
     { class: 'hand' },
     ...(me.hand.length
       ? me.hand.map(card => {
-          const needsTarget = cardNeedsTarget(card);
+          const canGuard = mustDefend && canDefendWith(card);
+          const needsTarget = !canGuard && cardNeedsTarget(card);
           return cardView(card, {
-            actionLabel: needsTarget ? 'Выбрать цель' : 'Разыграть',
-            actionDisabled: !myTurn,
-            actionTitle: myTurn
-              ? needsTarget
-                ? 'После нажатия выберите противника'
-                : undefined
-              : 'Сейчас не ваш ход',
+            actionLabel: canGuard ? 'Защититься' : needsTarget ? 'Выбрать цель' : 'Разыграть',
+            actionDisabled: canGuard ? false : !myTurn,
+            actionTitle: canGuard
+              ? 'Сбросить эту карту, чтобы избежать атаки'
+              : myTurn
+                ? needsTarget
+                  ? 'После нажатия выберите противника'
+                  : undefined
+                : 'Сейчас не ваш ход',
             selected: pendingCard?.instanceId === card.instanceId,
             onAction: () =>
-              needsTarget ? controller.beginTargeting(card.instanceId) : controller.playCard(card.instanceId),
+              canGuard
+                ? controller.defend(card.instanceId)
+                : needsTarget
+                  ? controller.beginTargeting(card.instanceId)
+                  : controller.playCard(card.instanceId),
           });
         })
       : [el('p', { class: 'muted', text: 'Рука пуста.' })]),

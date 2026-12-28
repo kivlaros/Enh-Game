@@ -52,9 +52,15 @@ export function cardEffects(card: Card): CardEffect[] {
   return card.onPlayEffects ?? [];
 }
 
-/** Карте нужен выбор противника перед PLAY_CARD. */
+/** Карте нужен выбор противника перед PLAY_CARD (учитываем и блок «Атака»). */
 export function cardNeedsTarget(card: Card): boolean {
-  return cardEffects(card).some(effect => effect.target === 'chosenEnemy');
+  return [...(card.onPlayEffects ?? []), ...(card.attackEffects ?? [])]
+    .some(effect => effect.target === 'chosenEnemy');
+}
+
+/** Карта может защитить: у неё есть блок «Защита». */
+export function canDefendWith(card: Card): boolean {
+  return (card.defenseEffects ?? []).length > 0;
 }
 
 export function effectLabel(effect: CardEffect): string {
@@ -70,6 +76,10 @@ export function effectLabel(effect: CardEffect): string {
       return `+${value} здоровья${suffix}`;
     case 'draw':
       return `взять ${value} ${plural(value, ['карту', 'карты', 'карт'])}${suffix}`;
+    case 'giveLimpWand':
+      return `вялая палочка${suffix}`;
+    case 'discardSelf':
+      return 'сбросить эту карту';
     default:
       return `${effect.keyword}${value ? ` ${value}` : ''}${suffix}`;
   }

@@ -1,7 +1,7 @@
 // Контроллер: превращает сообщения сервера в состояние и отправляет команды.
 
 import { PLAYER_NAME_KEY, TOAST_TTL_MS } from '../config';
-import type { ClientCommand, ServerMessage } from '../protocol/messages';
+import type { ClientCommand, LookOption, ServerMessage } from '../protocol/messages';
 import type { GameSocket, SocketStatus } from './socket';
 import type { Screen, Store, Toast, ToastKind } from './store';
 
@@ -250,6 +250,14 @@ export class AppController {
   /** Отказаться от защиты: атака применяется в полном объёме. */
   declineDefense(): void {
     this.send({ type: 'DECLINE_DEFEND' });
+  }
+
+  /** Решение по верхним картам своей колоды после эффекта look. */
+  resolveLook(action: LookOption, cardInstanceId?: string): void {
+    this.send({
+      type: 'RESOLVE_LOOK',
+      payload: cardInstanceId ? { action, cardInstanceId } : { action },
+    });
   }
 
   /** Включает режим выбора противника для карты с целью chosenEnemy. */

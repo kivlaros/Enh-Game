@@ -29,7 +29,12 @@ export interface CardEffect {
   condition?: string;
   then?: CardEffect[];
   cardId?: string;
+  /** Для look: какие решения доступны после просмотра. */
+  options?: LookOption[];
 }
+
+/** Что можно сделать с просмотренными верхними картами колоды. */
+export type LookOption = 'take' | 'destroy' | 'return' | 'skip';
 
 /** Текущая атака, ожидающая решений о защите. */
 export interface PendingDefense {
@@ -42,6 +47,16 @@ export interface PendingDefense {
   awaitingIds: string[];
   defendedIds: string[];
   attackEffects: CardEffect[];
+}
+
+/** Ожидание решения по верхним картам своей колоды. */
+export interface PendingLook {
+  requestId: string;
+  playerId: string;
+  cardId: string;
+  cardName: string;
+  cards: Card[];
+  options: LookOption[];
 }
 
 /** Карта в руке, на рынке или в сбросе. */
@@ -99,11 +114,13 @@ export interface GameStateView {
   wildMagicDeck: Card[];
   limpWandDeck: Card[];
   mayhemDiscard: Card[];
+  destroyedCards: Card[];
   deadTokensPool: DeadToken[];
   players: PlayerView[];
   grandPrizeHolderId?: string;
   rlyehControllerId?: string;
   pendingDefense?: PendingDefense;
+  pendingLook?: PendingLook;
 }
 
 /**
@@ -122,7 +139,8 @@ export type ClientCommand =
   | { type: 'BUY_CARD'; payload: { zone: 'wildMagic' } }
   | { type: 'END_TURN' }
   | { type: 'DEFEND'; payload: { cardInstanceId: string } }
-  | { type: 'DECLINE_DEFEND' };
+  | { type: 'DECLINE_DEFEND' }
+  | { type: 'RESOLVE_LOOK'; payload: { action: LookOption; cardInstanceId?: string } };
 
 /** Сообщения сервера. */
 export type ServerMessage =

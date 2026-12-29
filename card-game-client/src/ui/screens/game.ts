@@ -2,12 +2,20 @@
 
 import type { AppController } from '../../core/controller';
 import type { AppState } from '../../core/store';
-import type { Card, GameStateView, PendingDefense, PlayerView } from '../../protocol/messages';
+import type {
+  Card,
+  GameStateView,
+  LookOption,
+  PendingDefense,
+  PendingLook,
+  PlayerView,
+} from '../../protocol/messages';
 import {
   canDefendWith,
   cardNeedsTarget,
   currentTurnPlayerId,
   isPlayerTurn,
+  lookOptionLabel,
   phaseLabel,
 } from '../../protocol/cards';
 import { el } from '../dom';
@@ -43,7 +51,9 @@ export function renderBoard(state: AppState, controller: AppController, options:
   const myTurn = isPlayerTurn(game, myId);
   const current = game.players.find(player => player.id === currentTurnPlayerId(game)) ?? null;
   const pendingDefense = game.pendingDefense ?? null;
+  const pendingLook = game.pendingLook ?? null;
   const mustDefend = Boolean(myId && pendingDefense && pendingDefense.awaitingIds.includes(myId));
+  const mustLook = Boolean(myId && pendingLook && pendingLook.playerId === myId);
   const pendingCard =
     state.pendingTargetCardId && me
       ? me.hand.find(card => card.instanceId === state.pendingTargetCardId) ?? null
@@ -52,6 +62,9 @@ export function renderBoard(state: AppState, controller: AppController, options:
   const main = el('div', { class: 'game__main' });
   if (pendingDefense) {
     main.append(renderDefensePanel(game, pendingDefense, myId, mustDefend, controller));
+  }
+  if (pendingLook) {
+    main.append(renderLookPanel(game, pendingLook, mustLook, controller));
   }
   if (!options.spectator) {
     main.append(renderMyPanel(me, myTurn, pendingCard, controller, mustDefend));
@@ -166,6 +179,70 @@ function renderDefensePanel(
           { class: 'btn btn--ghost', type: 'button', onclick: () => controller.declineDefense() },
           'Не защищаться',
         )
+      : null,
+  );
+}
+
+function renderLookPanel(
+  game: GameStateView,
+  pending: PendingLook,
+  mustLook: boolean,
+  controller: AppController,
+): HTMLElement {
+  const ownerName = game.players.find(player => player.id === pending.playerId)?.name ?? pending.playerId;
+  const title = `Просмотр колоды: «${pending.cardName}»`;
+
+  if (!mustLook) {
+    return el(
+      'section',
+      { class: 'panel defense-panel' },
+      el('h2', { class: 'panel__title', text: title }),
+      el('p', {
+        class: 'muted small',
+        text: `${ownerName} смотрит верхние карты своей колоды и выбирает, что с ними сделать.`,
+      }),
+    );
+  }
+
+  const actionButton = (option: LookOption, card?: Card) =>
+    el(
+      'button',
+      {
+        class: 'btn btn--small btn--primary',
+        type: 'button',
+        onclick: () => controller.resolveLook(option, card?.instanceId),
+      },
+      lookOptionLabel(option),
+    );
+
+  const cards = pending.cards.map(card =>
+    el(
+      'div',
+      { class: 'look-card' },
+      cardView(card),
+      el(
+        'div',
+        { class: 'actions' },
+        pending.options.includes('take') ? actionButton('take', card) : null,
+        pending.options.includes('destroy') ? actionButton('destroy', card) : null,
+        pending.options.includes('return') ? actionButton('return', card) : null,
+      ),
+    ),
+  );
+
+  return el(
+    'section',
+    { class: 'panel defense-panel' },
+    el('h2', { class: 'panel__title', text: title }),
+    el('p', {
+      class: 'muted small',
+      text: 'Выберите, что сделать с верхними картами своей колоды.',
+    }),
+    cards.length
+      ? el('div', { class: 'hand' }, ...cards)
+      : el('p', { class: 'muted', text: 'В колоде нет карт.' }),
+    pending.options.includes('skip')
+      ? el('div', { class: 'actions' }, actionButton('skip'))
       : null,
   );
 }
@@ -391,6 +468,7 @@ function renderPiles(game: GameStateView): HTMLElement {
     ['Стопка легенд', game.legendStackCount],
     ['Вялые палочки', game.limpWandDeck.length],
     ['Уничтоженные беспределы', game.mayhemDiscard.length],
+    ['Уничтоженные карты', game.destroyedCards.length],
     ['Жетоны дохлых колдунов', game.deadTokensPool.length],
   ];
   return el(

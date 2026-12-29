@@ -1,6 +1,6 @@
 // Хелперы по картам и ходу: то, что нужно одинаково всем экранам.
 
-import type { Card, CardEffect, GameStateView } from './messages';
+import type { Card, CardEffect, GameStateView, LookOption } from './messages';
 
 const TYPE_LABELS: Record<string, string> = {
   Sign: 'Знак',
@@ -30,9 +30,17 @@ const TARGET_LABELS: Record<string, string> = {
   attacker: 'атакующему',
 };
 
+const LOOK_OPTION_LABELS: Record<string, string> = {
+  take: 'взять',
+  destroy: 'уничтожить',
+  return: 'вернуть наверх',
+  skip: 'оставить',
+};
+
 const PHASE_LABELS: Record<string, string> = {
   playerTurn: 'Ход игрока',
   awaitingDefense: 'Ожидание защиты',
+  awaitingLook: 'Просмотр колоды',
   resolvingMayhem: 'Разрешение беспредела',
   resolvingLegend: 'Разрешение легенды',
   ended: 'Игра завершена',
@@ -45,6 +53,10 @@ export function cardTypeLabel(type: string): string {
 
 export function phaseLabel(phase: string): string {
   return PHASE_LABELS[phase] ?? phase;
+}
+
+export function lookOptionLabel(option: LookOption): string {
+  return LOOK_OPTION_LABELS[option] ?? option;
 }
 
 /** Эффекты, которые срабатывают при розыгрыше карты. */
@@ -78,6 +90,9 @@ export function effectLabel(effect: CardEffect): string {
       return `взять ${value} ${plural(value, ['карту', 'карты', 'карт'])}${suffix}`;
     case 'giveLimpWand':
       return `вялая палочка${suffix}`;
+    case 'look':
+      return `посмотреть ${value} ${plural(value, ['верхнюю карту', 'верхние карты', 'верхних карт'])}` +
+        ` (${(effect.options ?? []).map(option => LOOK_OPTION_LABELS[option] ?? option).join(' / ')})`;
     case 'discardSelf':
       return 'сбросить эту карту';
     default:

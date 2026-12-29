@@ -432,7 +432,8 @@ cd card-game-client && npm run build
 | `damagePerLimpWand` | ⬜ | — | Не реализовано |
 | `damagePerLegend` | ⬜ | — | Не реализовано |
 | `powerPerDeadToken` | ⬜ | — | Не реализовано |
-| `look`, `lookAndChoose`, `lookAndHealByCost` | ⬜ | — | Не реализовано |
+| `look` | ✅ | `effect-resolver.ts`, `engine.ts` | Просмотр верхних карт; решения `take`/`destroy`/`return`/`skip`, фаза `awaitingLook` |
+| `lookAndChoose`, `lookAndHealByCost` | ⬜ | — | Не реализовано |
 | `revealHandAndDamage`, `revealTopAndDiscard` | ⬜ | — | Не реализовано |
 | `giveCardFromHandOrDiscard`, `discardOpponentCard`, `discardAllHand` | ⬜ | — | Не реализовано |
 | `ifFirstCard`, `putNextPurchasedOnTop` | ⬜ | — | Не реализовано |
@@ -466,6 +467,9 @@ cd card-game-client && npm run build
 | `defenseUsed` | ⬜ | `player.ts` | Поле и сброс есть, использования нет |
 | Таймаут/авто-отказ | ⬜ | — | Нет |
 | Клиентский UI защиты | ⬜ | — | Нет |
+| Фаза `awaitingLook` и `pendingLook` | ✅ | `types.ts`, `engine.ts` | Просмотр верхних карт с выбором решения |
+| Команда `RESOLVE_LOOK` | ✅ | `protocol.ts`, `engine.ts` | `take` / `destroy` / `return` / `skip` |
+| Клиентский UI просмотра колоды | ✅ | `game.ts`, `controller.ts` | Карты видны только владельцу |
 
 ### 4.6. Легенды
 
@@ -658,7 +662,8 @@ cd card-game-client && npm run build
 - [ ] Реализовать `value`-формулы: за каждую легенду, за каждую вялую палочку, за жетон, по стоимости карты.
 - [x] Реализовать `giveLimpWand` (выдача из отдельной стопки; пустая стопка — пропуск).
 - [ ] Реализовать `discard`, `destroy`, `retrieveFromDiscard`, `drawCards`.
-- [ ] Реализовать `look`, `lookAndChoose`, `lookAndHealByCost`.
+- [x] Реализовать `look` (просмотр верхних карт; `take`/`destroy`/`return`/`skip`; фаза `awaitingLook`).
+- [ ] Реализовать `lookAndChoose`, `lookAndHealByCost`.
 - [ ] Реализовать `revealHandAndDamage`, `revealTopAndDiscard`.
 - [ ] Реализовать `giveCardFromHandOrDiscard`, `discardOpponentCard`, `discardAllHand`.
 - [ ] Реализовать `ifFirstCard`, `putNextPurchasedOnTop`.

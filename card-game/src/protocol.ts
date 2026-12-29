@@ -1,4 +1,4 @@
-import type { ClientAction } from './types/types';
+import type { ClientAction, LookOption } from './types/types';
 
 export type Command = ClientAction
   | { type: 'create'; playerName: string; roomName: string; maxPlayers: number }
@@ -57,6 +57,17 @@ export function parseCommand(raw: unknown): Command {
         throw new Error('Проверьте zone и cardIndex');
       }
       return { type, payload: { zone, cardIndex } };
+    }
+    case 'RESOLVE_LOOK': {
+      const p = fields(data.payload);
+      const allowed = ['take', 'destroy', 'return', 'skip'];
+      if (typeof p.action !== 'string' || !allowed.includes(p.action)) {
+        throw new Error('Проверьте action для RESOLVE_LOOK');
+      }
+      return { type, payload: {
+        action: p.action as LookOption,
+        cardInstanceId: p.cardInstanceId == null ? undefined : text(p.cardInstanceId, 'cardInstanceId'),
+      } };
     }
     default: throw new Error('Неизвестная или пока не реализованная команда');
   }

@@ -133,7 +133,7 @@ test('пустая стопка вялых палочек: наказание п
   expect(engine.state.log.some(line => line.includes('Вялых палочек не осталось'))).toBe(true);
 });
 
-test('режим тестовых рук: атаки и защиты в стартовой руке', () => {
+test('режим тестовых рук: атаки, защиты и просмотр в стартовой руке', () => {
   const engine = new Engine('test-hands', [
     { playerId: 'p1', name: 'A' },
     { playerId: 'p2', name: 'B' },
@@ -141,12 +141,15 @@ test('режим тестовых рук: атаки и защиты в стар
 
   for (const player of engine.state.players) {
     const ids = player.hand.map(card => card.id);
-    expect(ids).toHaveLength(5);
+    expect(ids).toHaveLength(8);
     expect(ids).toContain('wand');
     expect(ids).toContain('chetoy_to');
     expect(ids).toContain('krysy_skeytery_s_marsa');
     expect(ids).toContain('utorilla');
     expect(ids).toContain('nechestivyy_graal');
+    expect(ids).toContain('wizard_979024');
+    expect(ids).toContain('acid_dragon');
+    expect(ids).toContain('utorelyy_orzhenosts');
   }
   expect(engine.state.log.some(line => line.includes('тестовых рук'))).toBe(true);
 });
@@ -172,7 +175,27 @@ test('тестовая раздача: атака палочкой и защит
   expect(engine.state.phase).toBe('playerTurn');
 });
 
+test('тестовая раздача: карта просмотра запускает awaitingLook', () => {
+  const engine = new Engine('test-hands', [
+    { playerId: 'p1', name: 'A' },
+    { playerId: 'p2', name: 'B' },
+  ], { testHands: true });
+  const [a] = engine.state.players;
+  const wizard = a.hand.find(card => card.id === 'wizard_979024')!;
+  const top = a.drawDeck[0];
+
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: wizard.instanceId } });
+
+  expect(engine.state.phase).toBe('awaitingLook');
+  expect(engine.state.pendingLook?.cards.map(card => card.instanceId)).toEqual([top.instanceId]);
+
+  engine.handle(a.id, { type: 'RESOLVE_LOOK', payload: { action: 'take' } });
+
+  expect(engine.state.phase).toBe('playerTurn');
+  expect(a.hand).toContain(top);
+});
 test('команды защиты проходят парсинг', () => {
+
   expect(parseCommand({ type: 'DEFEND', payload: { cardInstanceId: 'card-1' } }))
     .toEqual({ type: 'DEFEND', payload: { cardInstanceId: 'card-1' } });
   expect(parseCommand({ type: 'DECLINE_DEFEND' })).toEqual({ type: 'DECLINE_DEFEND' });
@@ -189,11 +212,14 @@ test('невалидные сообщения отклоняются', () => {
 
 test('неподдержанный эффект и нехватка мощи не меняют состояние', () => {
   const engine = game();
-  const [a] = engine.state.players;
-  const dragon = createCardInstance('acid_dragon', a.id);
-  a.addToHand(dragon);
+  const [a, b] = engine.state.players;
+  const unsupported = createCardInstance('wizard_059311', a.id);
+  a.addToHand(unsupported);
   const before = JSON.stringify(engine.state);
-  expect(() => engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: dragon.instanceId } })).toThrow();
+  expect(() => engine.handle(a.id, {
+    type: 'PLAY_CARD',
+    payload: { cardInstanceId: unsupported.instanceId, targetPlayerId: b.id },
+  })).toThrow();
   expect(() => engine.handle(a.id, { type: 'BUY_CARD', payload: { zone: 'wildMagic' } })).toThrow();
   expect(JSON.stringify(engine.state)).toBe(before);
 });
@@ -501,3 +527,158 @@ test('во время ожидания защиты нельзя заверши�
   expect(() => engine.handle(a.id, { type: 'END_TURN' })).toThrow();
   expect(engine.state.phase).toBe('awaitingDefense');
 });
+
+test('look: Волшебник берёт верхнюю карту по выбору', () => {
+  const engine = game();
+  const [a] = engine.state.players;
+  const top = createCardInstance('sign', a.id);
+  const below = createCardInstance('pshik', a.id);
+  a.drawDeck = [top, below];
+  const wizard = createCardInstance('wizard_979024', a.id);
+  a.addToHand(wizard);
+
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: wizard.instanceId } });
+
+  expect(engine.state.phase).toBe('awaitingLook');
+  expect(engine.state.pendingLook?.playerId).toBe(a.id);
+  expect(engine.state.pendingLook?.cards.map(card => card.instanceId)).toEqual([top.instanceId]);
+  expect(engine.state.pendingLook?.options).toEqual(['take', 'destroy']);
+
+  engine.handle(a.id, { type: 'RESOLVE_LOOK', payload: { action: 'take' } });
+
+  expect(engine.state.phase).toBe('playerTurn');
+  expect(engine.state.pendingLook).toBeUndefined();
+  expect(a.hand).toContain(top);
+  expect(a.drawDeck).not.toContain(top);
+  expect(engine.state.destroyedCards).not.toContain(top);
+});
+
+test('look: Кислотный Дракон уничтожает или возвращает верхнюю карту', () => {
+  const engine = game();
+  const [a] = engine.state.players;
+  const top = createCardInstance('sign', a.id);
+  a.drawDeck = [top, createCardInstance('pshik', a.id)];
+
+  const firstDragon = createCardInstance('acid_dragon', a.id);
+  a.addToHand(firstDragon);
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: firstDragon.instanceId } });
+  expect(engine.state.phase).toBe('awaitingLook');
+  expect(engine.state.pendingLook?.options).toEqual(['destroy', 'return']);
+
+  engine.handle(a.id, { type: 'RESOLVE_LOOK', payload: { action: 'return' } });
+
+  expect(engine.state.phase).toBe('playerTurn');
+  expect(a.drawDeck[0]).toBe(top);
+  expect(a.hand).not.toContain(top);
+  expect(engine.state.destroyedCards).not.toContain(top);
+
+  const secondDragon = createCardInstance('acid_dragon', a.id);
+  a.addToHand(secondDragon);
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: secondDragon.instanceId } });
+  engine.handle(a.id, { type: 'RESOLVE_LOOK', payload: { action: 'destroy' } });
+
+  expect(a.drawDeck).not.toContain(top);
+  expect(engine.state.destroyedCards).toContain(top);
+});
+
+test('look: Угорелый Оруженосец уничтожает одну из двух карт или пропускает', () => {
+  const engine = game();
+  const [a] = engine.state.players;
+  const first = createCardInstance('sign', a.id);
+  const second = createCardInstance('pshik', a.id);
+  const third = createCardInstance('wand', a.id);
+  a.drawDeck = [first, second, third];
+
+  const familiar = createCardInstance('utorelyy_orzhenosts', a.id);
+  a.addToHand(familiar);
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: familiar.instanceId } });
+
+  expect(engine.state.phase).toBe('awaitingLook');
+  expect(engine.state.pendingLook?.cards.map(card => card.id)).toEqual([first.id, second.id]);
+  expect(engine.state.pendingLook?.options).toEqual(['destroy', 'skip']);
+
+  engine.handle(a.id, {
+    type: 'RESOLVE_LOOK',
+    payload: { action: 'destroy', cardInstanceId: second.instanceId },
+  });
+
+  expect(a.drawDeck).toEqual([first, third]);
+  expect(engine.state.destroyedCards).toContain(second);
+
+  const secondFamiliar = createCardInstance('utorelyy_orzhenosts', a.id);
+  a.addToHand(secondFamiliar);
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: secondFamiliar.instanceId } });
+  engine.handle(a.id, { type: 'RESOLVE_LOOK', payload: { action: 'skip' } });
+
+  expect(a.drawDeck).toEqual([first, third]);
+  expect(engine.state.destroyedCards).toEqual([second]);
+});
+
+
+test('look: недоступное решение и чужая карта отклоняются без изменений', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  const first = createCardInstance('sign', a.id);
+  const second = createCardInstance('pshik', a.id);
+  const third = createCardInstance('wand', a.id);
+  a.drawDeck = [first, second, third];
+  const familiar = createCardInstance('utorelyy_orzhenosts', a.id);
+  a.addToHand(familiar);
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: familiar.instanceId } });
+  const before = JSON.stringify(engine.state);
+
+  expect(() => engine.handle(a.id, { type: 'RESOLVE_LOOK', payload: { action: 'take' } })).toThrow();
+  expect(() => engine.handle(b.id, { type: 'RESOLVE_LOOK', payload: { action: 'skip' } })).toThrow();
+  expect(() => engine.handle(a.id, { type: 'RESOLVE_LOOK', payload: { action: 'destroy' } })).toThrow();
+  expect(() => engine.handle(a.id, {
+    type: 'RESOLVE_LOOK',
+    payload: { action: 'destroy', cardInstanceId: third.instanceId },
+  })).toThrow();
+
+  expect(JSON.stringify(engine.state)).toBe(before);
+  expect(engine.state.phase).toBe('awaitingLook');
+});
+
+test('look: просмотренные карты видны только владельцу', () => {
+  const engine = game();
+  const [a, b] = engine.state.players;
+  a.drawDeck = [createCardInstance('sign', a.id), createCardInstance('pshik', a.id)];
+  const familiar = createCardInstance('utorelyy_orzhenosts', a.id);
+  a.addToHand(familiar);
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: familiar.instanceId } });
+
+  expect(engine.viewFor(a.id).pendingLook?.cards).toHaveLength(2);
+  expect(engine.viewFor(b.id).pendingLook?.cards).toHaveLength(0);
+  expect(engine.viewFor().pendingLook?.cards).toHaveLength(0);
+  expect(engine.viewFor(b.id).pendingLook?.cardName).toBe('Угорелый Оруженосец');
+});
+
+test('look: пустая колода и сброс сразу закрывают просмотр', () => {
+  const engine = game();
+  const [a] = engine.state.players;
+  a.drawDeck = [];
+  a.discardPile = [];
+  const dragon = createCardInstance('acid_dragon', a.id);
+  a.addToHand(dragon);
+
+  engine.handle(a.id, { type: 'PLAY_CARD', payload: { cardInstanceId: dragon.instanceId } });
+
+  expect(engine.state.phase).toBe('playerTurn');
+  expect(engine.state.pendingLook).toBeUndefined();
+  expect(engine.state.log.some(line => line.includes('нет карт для просмотра'))).toBe(true);
+});
+
+test('команда RESOLVE_LOOK проходит парсинг', () => {
+  expect(parseCommand({ type: 'RESOLVE_LOOK', payload: { action: 'skip' } }))
+    .toEqual({ type: 'RESOLVE_LOOK', payload: { action: 'skip', cardInstanceId: undefined } });
+  expect(parseCommand({
+    type: 'RESOLVE_LOOK',
+    payload: { action: 'destroy', cardInstanceId: 'card-1' },
+  })).toEqual({
+    type: 'RESOLVE_LOOK',
+    payload: { action: 'destroy', cardInstanceId: 'card-1' },
+  });
+  expect(() => parseCommand({ type: 'RESOLVE_LOOK', payload: { action: 'draw' } })).toThrow();
+  expect(() => parseCommand({ type: 'RESOLVE_LOOK' })).toThrow();
+});
+

@@ -13,6 +13,7 @@ import {
   resolveDefense,
   resolvePlay,
   type AttackPlan,
+  type LookPlan,
   type PlayContext,
 } from "./effect-resolver";
 
@@ -32,13 +33,16 @@ function createDeadTokenPool(playerCount: number): DeadToken[] {
   }));
 }
 
-/** Стартовая рука для проверки атаки и защиты (режим TEST_HANDS=1). */
+/** Стартовая рука для проверки атаки, защиты и просмотра верхних карт (режим TEST_HANDS=1). */
 const TEST_HAND_IDS = [
   'wand', // атака 1 по выбранному врагу
   'chetoy_to', // атака 3 по всем врагам
   'krysy_skeytery_s_marsa', // защита: сброс карты
   'utorilla', // защита: сброс + добор
   'nechestivyy_graal', // защита: сброс + 5 урона атакующему
+  'wizard_979024', // просмотр: взять или уничтожить верхнюю карту
+  'acid_dragon', // просмотр: уничтожить или вернуть верхнюю карту
+  'utorelyy_orzhenosts', // просмотр: уничтожить 1 из 2 верхних карт или пропустить
 ];
 
 function dealTestHands(players: Player[]): void {
@@ -51,6 +55,16 @@ function dealTestHands(players: Player[]): void {
 
 export class Engine {
   readonly state: EngineState;
+  /**
+   * Атака, которую нужно начать после решения по просмотру карт.
+   * Карты с look и атакой на врагов встречаются редко, но порядок фаз сохраняем.
+   */
+  private deferredAttack?: {
+    attacker: Player;
+    card: Card;
+    plan: AttackPlan;
+    chosenTargetId?: string;
+  };
 
   constructor(
     gameId: string,
@@ -62,7 +76,7 @@ export class Engine {
     if (testHands) dealTestHands(players);
     this.state = this.initializeGameState(players, gameId);
     if (testHands) {
-      this.log('Режим тестовых рук: в стартовой руке есть атаки и защиты');
+      this.log('Режим тестовых рук: в стартовой руке есть атаки, защиты и карты просмотра');
     }
     this.startTurn();
   }
@@ -70,6 +84,11 @@ export class Engine {
   handle(playerId: string, action: ClientAction): void {
     const state = this.state;
     if (state.phase === 'ended') throw new Error('Игра завершена');
+
+    if (action.type === 'RESOLVE_LOOK') {
+      this.handleLookAction(playerId, action);
+      return;
+    }
 
     if (action.type === 'DEFEND' || action.type === 'DECLINE_DEFEND') {
       this.handleDefenseAction(playerId, action);
@@ -86,7 +105,19 @@ export class Engine {
         const card = player.hand.find(c => c.instanceId === cardInstanceId);
         if (!card) throw new Error('Карты нет в руке');
         const result = resolvePlay(player, card, state.players, targetPlayerId, this.playContext());
-        if (result.attack) this.beginDefense(player, card, result.attack, targetPlayerId);
+        if (result.look) {
+          if (result.attack) {
+            this.deferredAttack = {
+              attacker: player,
+              card,
+              plan: result.attack,
+              chosenTargetId: targetPlayerId,
+            };
+          }
+          this.beginLook(player, card, result.look);
+        } else if (result.attack) {
+          this.beginDefense(player, card, result.attack, targetPlayerId);
+        }
         break;
       }
       case 'BUY_CARD': {
@@ -177,6 +208,95 @@ export class Engine {
     state.phase = 'awaitingDefense';
     const names = awaitingIds.map(id => state.players.find(p => p.id === id)?.name ?? id);
     this.log(`Атака «${card.name}»: цели ${names.join(', ')} решают, защищаться ли`);
+  }
+
+  /** Показывает верхние карты колоды и ждёт решения игрока. */
+  private beginLook(player: Player, card: Card, plan: LookPlan): void {
+    const state = this.state;
+    const cards = player.peekTopCards(plan.count);
+    if (cards.length === 0) {
+      this.log(`«${card.name}»: в колоде и сбросе нет карт для просмотра`);
+      this.finishLook();
+      return;
+    }
+    state.pendingLook = {
+      requestId: crypto.randomUUID(),
+      playerId: player.id,
+      cardId: card.id,
+      cardName: card.name,
+      cards,
+      options: [...plan.options],
+    };
+    state.phase = 'awaitingLook';
+    this.log(
+      `${player.name} смотрит верхние карты колоды (${cards.length}): ` +
+        cards.map(card => `«${card.name}»`).join(', '),
+    );
+  }
+
+  /** Решение по просмотренным картам: взять, уничтожить, вернуть или пропустить. */
+  private handleLookAction(
+    playerId: string,
+    action: Extract<ClientAction, { type: 'RESOLVE_LOOK' }>,
+  ): void {
+    const state = this.state;
+    const pending = state.pendingLook;
+    if (state.phase !== 'awaitingLook' || !pending) {
+      throw new Error('Сейчас нет просмотра карт колоды');
+    }
+    if (pending.playerId !== playerId) throw new Error('Сейчас не ваш ход');
+    const player = state.players.find(p => p.id === playerId);
+    if (!player) throw new Error('Игрок не найден');
+
+    const { action: option, cardInstanceId } = action.payload;
+    if (!pending.options.includes(option)) {
+      throw new Error('Это решение недоступно для этой карты');
+    }
+
+    const topCard = pending.cards[0];
+    switch (option) {
+      case 'take': {
+        const card = player.takeTopCard();
+        if (!card) throw new Error('В колоде нет карт');
+        this.log(`${player.name} берёт «${card.name}» с верха колоды`);
+        break;
+      }
+      case 'destroy': {
+        const target = cardInstanceId
+          ? pending.cards.find(card => card.instanceId === cardInstanceId)
+          : pending.cards.length === 1
+            ? topCard
+            : undefined;
+        if (!target) throw new Error('Выберите карту из просмотренных');
+        const destroyed = player.removeTopCard(target.instanceId, pending.cards.length);
+        if (!destroyed) throw new Error('Этой карты больше нет на верху колоды');
+        state.destroyedCards.push(destroyed);
+        this.log(`${player.name} уничтожает «${destroyed.name}» из своей колоды`);
+        break;
+      }
+      case 'return':
+        this.log(`${player.name} возвращает «${topCard?.name ?? 'карту'}» на верх колоды`);
+        break;
+      case 'skip':
+        this.log(`${player.name} оставляет просмотренные карты на верх колоды`);
+        break;
+    }
+
+    this.finishLook();
+  }
+
+  /** Закрывает просмотр и продолжает ход (или запускает отложенную атаку). */
+  private finishLook(): void {
+    const state = this.state;
+    state.pendingLook = undefined;
+    const deferred = this.deferredAttack;
+    this.deferredAttack = undefined;
+    if (deferred) {
+      state.phase = 'playerTurn';
+      this.beginDefense(deferred.attacker, deferred.card, deferred.plan, deferred.chosenTargetId);
+      return;
+    }
+    state.phase = 'playerTurn';
   }
 
   /** Ответ цели атаки: сыграть карту защиты или отказаться. */
@@ -277,11 +397,17 @@ export class Engine {
   }
 
   viewFor(viewerId?: string) {
-    const { players, mainDeck, legendStack, ...visible } = this.state;
+    const { players, mainDeck, legendStack, pendingLook, ...visible } = this.state;
     return {
       ...visible,
       mainDeckCount: mainDeck.length,
       legendStackCount: legendStack.length,
+      pendingLook: pendingLook
+        ? {
+            ...pendingLook,
+            cards: pendingLook.playerId === viewerId ? pendingLook.cards : [],
+          }
+        : undefined,
       players: players.map(({ hand, drawDeck, ...publicPlayer }) => ({
         ...publicPlayer,
         hand: viewerId === publicPlayer.id ? hand : [],
@@ -342,10 +468,12 @@ export class Engine {
       wildMagicDeck,
       limpWandDeck,
       mayhemDiscard: [],
+      destroyedCards: [],
       deadTokensPool,
       grandPrizeHolderId: undefined,
       rlyehControllerId: undefined,
       pendingDefense: undefined,
+      pendingLook: undefined,
       log,
     };
   }

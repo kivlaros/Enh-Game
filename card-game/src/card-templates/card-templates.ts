@@ -126,7 +126,7 @@ export const cardTemplates: Record<string, CardTemplate> = {
   sokrovische: {
     id: 'sokrovische',
     image: '/static/httpssteamusercontentaakamaihdnetugc104639211121034441877C5E57332AA91BCEACC2EF01520C85348DA2092F.png',
-    name: "Сокровище",
+    name: "Орудие реп-битвы",
     type: 'Treasure',
     cost: 5,
     power: 2,
@@ -304,7 +304,7 @@ export const cardTemplates: Record<string, CardTemplate> = {
     victoryPoints: 1,
     isPermanent: false,
     description: "Посмотри верхнюю карту своей колоды. Уничтожь её или верни на верх колоды.",
-    onPlayEffects: [{"keyword": "look", "value": 1, "target": "self"}],
+    onPlayEffects: [{"keyword": "look", "value": 1, "target": "self", "options": ["destroy", "return"]}],
   },
   dvoynyashki: {
     id: 'dvoynyashki',
@@ -729,7 +729,7 @@ export const cardTemplates: Record<string, CardTemplate> = {
     victoryPoints: 1,
     isPermanent: false,
     description: "Посмотри верхнюю карту своей колоды. Возьми её или уничтожь.",
-    onPlayEffects: [],
+    onPlayEffects: [{"keyword": "look", "value": 1, "target": "self", "options": ["take", "destroy"]}],
   },
   monetochka: {
     id: 'monetochka',
@@ -1223,14 +1223,14 @@ export const cardTemplates: Record<string, CardTemplate> = {
   utorelyy_orzhenosts: {
     id: 'utorelyy_orzhenosts',
     image: '/static/httpssteamusercontentaakamaihdnetugc1809772223867105843169D46F8F313147CDCCD3B34262F7BE9D528A41D6.png',
-    name: "УТОРЕЛЫЙ ОРЖЕНОСЦ",
+    name: "Угорелый Оруженосец",
     type: 'Familiar',
     cost: 6,
     power: 2,
     victoryPoints: 2,
     isPermanent: false,
     description: "Посмотри 2 верхние карты своей колоды. Можешь уничтожить 1 из них.\nЗащита: можешь сбросить эту карту, чтобы избежать атаки. Если сбросил, возьми 1 карту и перенаправь эффект атаки против атакующего.",
-    onPlayEffects: [],
+    onPlayEffects: [{"keyword": "look", "value": 2, "target": "self", "options": ["destroy", "skip"]}],
     defenseEffects: [{"keyword": "draw", "value": 1, "target": "self"}, {"keyword": "discardSelf"}],
   },
   mayhem_285622: {

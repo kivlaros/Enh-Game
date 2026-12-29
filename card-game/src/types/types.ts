@@ -63,6 +63,13 @@ export type TargetType =
   | "mayhemOrder"
   | "attacker"; // для защитных эффектов
 
+/** Что можно сделать с картами, которые игрок посмотрел на верху колоды. */
+export type LookOption =
+  | "take" // взять карту на руку
+  | "destroy" // уничтожить карту
+  | "return" // вернуть/оставить на верху колоды
+  | "skip"; // ничего не делать (для «можешь»)
+
 // ==================== Эффекты карт ====================
 
 export interface CardEffect {
@@ -73,6 +80,8 @@ export interface CardEffect {
   condition?: string; // условие (упрощённо, позже расширим)
   then?: CardEffect[]; // вложенные эффекты
   cardId?: string;
+  /** Для look: какие решения доступны после просмотра верхних карт. */
+  options?: LookOption[];
 }
 
 // ==================== Карты (шаблон и экземпляр) ====================
@@ -162,11 +171,22 @@ export interface PendingDefense {
   attackEffects: CardEffect[]; // эффекты «Атака» против врагов
 }
 
+/** Ожидание решения по верхним картам своей колоды (эффект look). */
+export interface PendingLook {
+  requestId: string; // уникальный ID запроса
+  playerId: string; // кто смотрит карты и принимает решение
+  cardId: string; // шаблон карты, вызвавшей просмотр
+  cardName: string; // имя карты (для лога и клиента)
+  cards: Card[]; // просмотренные верхние карты (видны только владельцу)
+  options: LookOption[]; // какие решения разрешены описанием карты
+}
+
 // Фазы игры
 export type GamePhase =
   | "waiting" // ожидание игроков (до старта)
   | "playerTurn" // ход игрока
   | "awaitingDefense" // ожидание защиты от атаки
+  | "awaitingLook" // ожидание выбора по верхним картам колоды
   | "resolvingMayhem" // разрешение беспредела
   | "resolvingLegend" // разрешение групповой атаки легенды
   | "ended"; // игра завершена
@@ -185,6 +205,7 @@ export interface GameState {
   wildMagicDeck: Card[]; // стопка шальной магии
   limpWandDeck: Card[]; // стопка вялых палочек
   mayhemDiscard: Card[]; // стопка уничтоженных беспределов
+  destroyedCards: Card[]; // стопка уничтоженных карт (кроме беспределов)
   deadTokensPool: DeadToken[]; // пул жетонов дохлых колдунов
 
   // Глобальные объекты
@@ -193,6 +214,8 @@ export interface GameState {
 
   // Для обработки защиты
   pendingDefense?: PendingDefense;
+  // Для обработки просмотра верхних карт колоды
+  pendingLook?: PendingLook;
 
   // Лог событий (для отображения)
   log: string[];
@@ -229,4 +252,8 @@ export type ClientAction =
     }
   | { type: "END_TURN" }
   | { type: "DEFEND"; payload: { cardInstanceId: string } }
-  | { type: "DECLINE_DEFEND" };
+  | { type: "DECLINE_DEFEND" }
+  | {
+      type: "RESOLVE_LOOK";
+      payload: { action: LookOption; cardInstanceId?: string };
+    };

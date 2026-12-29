@@ -1,4 +1,4 @@
-import type { Card, CardEffect, TargetType } from '../types/types';
+import type { Card, CardEffect, LookOption, TargetType } from '../types/types';
 import type { Player } from './player';
 
 export interface PlayContext {
@@ -25,14 +25,24 @@ export interface AttackPlan {
   targetIds: string[];
 }
 
+/** Просмотр верхних карт колоды, который ждёт решения игрока. */
+export interface LookPlan {
+  /** Сколько верхних карт смотреть. */
+  count: number;
+  /** Какие решения разрешены описанием карты. */
+  options: LookOption[];
+}
+
 /** Для этих keyword значение обязательно. */
 const VALUE_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal']);
 /** Что движок умеет исполнять при розыгрыше карты. */
-export const PLAY_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal', 'giveLimpWand']);
+export const PLAY_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal', 'giveLimpWand', 'look']);
 /** Что движок умеет исполнять в блоке «Атака». */
 export const ATTACK_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal', 'giveLimpWand']);
 /** Что движок умеет исполнять в блоке «Защита». */
 export const DEFENSE_KEYWORDS = new Set(['power', 'damage', 'draw', 'heal', 'giveLimpWand', 'discardSelf']);
+/** Решения, которые можно предложить после просмотра верхних карт. */
+const LOOK_OPTIONS = new Set<LookOption>(['take', 'destroy', 'return', 'skip']);
 
 function assertSupported(effects: CardEffect[], allowed: Set<string>, label: string): void {
   for (const effect of effects) {
@@ -145,6 +155,27 @@ export function planAttack(
   return { selfSteps, enemySteps, targetIds };
 }
 
+/** Проверяет эффект look и возвращает план просмотра до изменения колоды. */
+function planLook(effects: CardEffect[]): LookPlan | undefined {
+  const lookEffects = effects.filter(effect => effect.keyword === 'look');
+  if (lookEffects.length === 0) return undefined;
+  if (lookEffects.length > 1) throw new Error('Разыгрыш: поддерживается только один look');
+  const effect = lookEffects[0];
+  if ((effect.target ?? 'self') !== 'self') {
+    throw new Error('Разыгрыш: look работает только со своей колодой');
+  }
+  if (typeof effect.value !== 'number' || !Number.isSafeInteger(effect.value) || effect.value < 1) {
+    throw new Error('Разыгрыш: у look должно быть целое value ≥ 1');
+  }
+  if (!effect.options?.length) {
+    throw new Error('Разыгрыш: у look должен быть список options');
+  }
+  for (const option of effect.options) {
+    if (!LOOK_OPTIONS.has(option)) throw new Error(`Разыгрыш: неизвестное решение look (${option})`);
+  }
+  return { count: effect.value, options: [...effect.options] };
+}
+
 /** Проверяет и рассчитывает защиту; вызывать до сброса карты. */
 export function planDefense(
   defender: Player,
@@ -207,6 +238,9 @@ function applySteps(steps: PlannedStep[], source: Player, context: PlayContext):
         case 'discardSelf':
           // Карта защиты уже сброшена в сброс как стоимость защиты.
           break;
+        case 'look':
+          // Просмотр колоды запускается движком отдельной фазой awaitingLook.
+          break;
         default:
           throw new Error(`Эффект пока не поддерживается: ${keyword}`);
       }
@@ -217,11 +251,14 @@ function applySteps(steps: PlannedStep[], source: Player, context: PlayContext):
 export interface PlayResult {
   /** Атака, которая ждёт решений о защите, или undefined. */
   attack?: AttackPlan;
+  /** Просмотр верхних карт, который ждёт решения игрока, или undefined. */
+  look?: LookPlan;
 }
 
 /**
  * Сначала проверяем ВСЕ эффекты: ошибка цели не должна списать карту или дать мощь.
  * Блок «Атака» с целями-врагами возвращается движку: он запускает фазу защиты.
+ * Эффект look возвращается движку: он запускает фазу awaitingLook.
  */
 export function resolvePlay(
   source: Player,
@@ -232,7 +269,14 @@ export function resolvePlay(
 ): PlayResult {
   const playEffects = card.onPlayEffects ?? [];
   assertSupported(playEffects, PLAY_KEYWORDS, 'Разыгрыш');
-  const playSteps = planEffects(source, playEffects, players, targetId, undefined);
+  const look = planLook(playEffects);
+  const playSteps = planEffects(
+    source,
+    playEffects.filter(effect => effect.keyword !== 'look'),
+    players,
+    targetId,
+    undefined,
+  );
   const attack = card.attackEffects?.length
     ? planAttack(source, card.attackEffects, players, { targetId })
     : undefined;
@@ -251,7 +295,7 @@ export function resolvePlay(
   applySteps(playSteps, source, context);
   if (attack) applySteps(attack.selfSteps, source, context);
 
-  return { attack: attack && attack.enemySteps.length > 0 ? attack : undefined };
+  return { attack: attack && attack.enemySteps.length > 0 ? attack : undefined, look };
 }
 
 /** Применяет атаку к целям, которые не защитились (порядок уже по часовой стрелке). */

@@ -80,6 +80,44 @@ export class Player implements PlayerInterface {
   }
 
   /**
+   * Показывает верхние карты колоды, не убирая их.
+   * Если карт не хватает, подкладывает перемешанный сброс под текущую колоду.
+   */
+  peekTopCards(count: number): Card[] {
+    if (this.drawDeck.length < count && this.discardPile.length > 0) {
+      this.drawDeck.push(...shuffleArray([...this.discardPile]));
+      this.discardPile = [];
+    }
+    return this.drawDeck.slice(0, Math.max(0, count));
+  }
+
+  /**
+   * Берёт верхнюю карту колоды на руку.
+   * @returns карта или undefined, если колода и сброс пусты
+   */
+  takeTopCard(): Card | undefined {
+    if (this.drawDeck.length === 0) this.shuffleDiscardIntoDrawDeck();
+    const [card] = this.drawDeck.splice(0, 1);
+    if (!card) return undefined;
+    this.hand.push(card);
+    return card;
+  }
+
+  /**
+   * Убирает одну из верхних карт колоды по её instanceId.
+   * @param limit - сколько верхних карт разрешено просматривать
+   * @returns убранная карта или undefined, если её нет среди верхних
+   */
+  removeTopCard(cardInstanceId: string, limit: number): Card | undefined {
+    const index = this.drawDeck.findIndex(
+      (card, position) => position < limit && card.instanceId === cardInstanceId,
+    );
+    if (index === -1) return undefined;
+    const [card] = this.drawDeck.splice(index, 1);
+    return card;
+  }
+
+  /**
    * Сбрасывает карту из руки по её instanceId.
    * @returns true, если карта найдена и сброшена
    */

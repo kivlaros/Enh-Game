@@ -16,6 +16,7 @@ const TARGETS = new Set([
 ]);
 const ARRAYS = ["onPlayEffects", "attackEffects", "defenseEffects", "groupAttackEffects"] as const;
 const NEED_VALUE = new Set(["power", "damage", "draw", "heal"]);
+const LOOK_OPTIONS = new Set(["take", "destroy", "return", "skip"]);
 
 let flagged = 0;
 let totalProblems = 0;
@@ -44,6 +45,14 @@ for (const [id, card] of Object.entries(cardTemplates)) {
         problems.push(`${key}: '${e.keyword}' without value`);
       if (e.keyword === "giveLimpWand" && !e.cardId)
         problems.push(`${key}: giveLimpWand without cardId`);
+      if (e.keyword === "look") {
+        if (typeof e.value !== "number" || !Number.isSafeInteger(e.value) || e.value < 1)
+          problems.push(`${key}: 'look' without positive integer value`);
+        if (!Array.isArray(e.options) || e.options.length === 0)
+          problems.push(`${key}: 'look' without options`);
+        else for (const option of e.options)
+          if (!LOOK_OPTIONS.has(option)) problems.push(`${key}: unknown look option '${option}'`);
+      }
     }
   }
 
